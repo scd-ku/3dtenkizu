@@ -599,12 +599,12 @@
         等圧線設定
       </div>
       <div class="autoHeightBox">
-        <div><strong>自動高さ</strong><small>気圧の順序からZ位置を自動配置します</small></div>
+        <div><strong>自動高さ</strong><small>気圧値に比例する共通尺度でZ位置を配置します</small></div>
         <input id="autoMode" type="checkbox" title="等圧線の高さを自動配置">
       </div>
-      <div class="row settingRow"><label>高さの間隔</label><input id="gapFactor" type="range" min="0.2" max="1" step="0.02" value="0.82" title="全日時共通の高さ倍率。気圧値は変更しません"></div>
+      <div class="row settingRow"><label>高さの間隔</label><input id="gapFactor" type="range" min="0.2" max="1" step="0.02" value="1" title="全日時共通の高さ倍率。100%で1 hPaあたり6表示単位。気圧値は変更しません"></div>
       <div id="pressureScaleRange" style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0">表示気圧範囲：未読込</div>
-      <div style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0 6px">全日時共通：940 hPaを高さ0、色は960〜1040 hPaを赤〜青に対応。推定値を含みます。</div>
+      <div style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0 6px">全日時共通：940 hPaを高さ0とし、100%で1 hPaあたり6表示単位。色は960〜1040 hPaを赤〜青に対応。推定値を含みます。</div>
       <div class="row settingRow"><label>線番号</label><input id="lineNumberVisible" type="checkbox" checked title="3D上の線番号を表示"></div>
       <span id="labelInfo" hidden></span>
     </div>
@@ -698,7 +698,7 @@
     <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます。</p>
 
     <h3>5. 自動高さ</h3>
-    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。最高点はZ軸矢印の内側に収まります。</p>
+    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。全日時で同じ基準（940 hPaを高さ0）と比例尺度を使い、100%では1 hPaあたり6表示単位です。高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
 
     <h3>6. 表示と保存</h3>
     <p>「保存」では、現在選択している表示モード（パイプ・壁・立体）をSTLとして保存できます。また「設定情報＋天気図を保存」では、元の気象庁SVG、等圧線ごとの高さ、表示モード、色・透明度、抽出情報の設定、カメラ視点などを1つの設定ファイルに保存します。「ファイル」からその設定情報を読み込むと、保存時の表示を再現できます。</p>
@@ -731,10 +731,10 @@ const HEIGHT_SCALE = 1;
 const DRAG_SENSITIVITY = 0.30;
 const SAMPLE_DENSITY = 240;
 const AXIS_LENGTH = 300;
-// Common pressure datum for every date. 420 / 120 = 3.5 world units per hPa at 100%.
+// Common pressure datum and linear vertical exaggeration for every date. 720 / 120 = 6 world units per hPa at 100%.
 const DISPLAY_PRESSURE_MIN = 940;
 const DISPLAY_PRESSURE_MAX = 1060;
-const AUTO_HEIGHT_WORLD_MAX = 420;
+const AUTO_HEIGHT_WORLD_MAX = 720;
 const DISPLAY_COLOR_MIN = 960;
 const DISPLAY_COLOR_MAX = 1040;
 function pressureToWorldHeight(pressure,spacing){
@@ -1260,7 +1260,7 @@ function colorFromHeight(h,maxH){
   t=Math.max(0,Math.min(1,t));
   const c=new THREE.Color();c.setHSL((2/3)*t,1,.55);return c;
 }
-function currentMaxHeightStrict(){ if(ui.autoMode.checked) return AUTO_HEIGHT_WORLD_MAX/Math.max(.0001,Math.abs(chartGroup.scale.z||1))*Math.max(.2,Math.min(1,parseFloat(ui.gapFactor.value)||.82)); if(!items.length) return 0; let m=0; for(const it of items) if(it.height>m) m=it.height; return m; }
+function currentMaxHeightStrict(){ if(ui.autoMode.checked) return AUTO_HEIGHT_WORLD_MAX/Math.max(.0001,Math.abs(chartGroup.scale.z||1))*Math.max(.2,Math.min(1,parseFloat(ui.gapFactor.value)||1)); if(!items.length) return 0; let m=0; for(const it of items) if(it.height>m) m=it.height; return m; }
 
 /* ==== geometry ==== */
 function buildTubeGeometry(points, radius){
@@ -4103,7 +4103,7 @@ function setSelectedItem(it,{scroll=true}={}){
 
 /* ==== auto / update ==== */
 function applyAutoHeights(){
-  const spacing=Math.max(0.2,Math.min(1,parseFloat(ui.gapFactor.value)||0.82));
+  const spacing=Math.max(0.2,Math.min(1,parseFloat(ui.gapFactor.value)||1));
   const worldScale=Math.max(0.0001,Math.abs(chartGroup.scale.z||1));
   // Older saved projects may not contain pressure values: restore a provisional scale.
   if(items.some(it=>!Number.isFinite(it.actualPressure))) completeEstimatedPressures(items,readPressureCenters(lastRawSvgText||''));
