@@ -541,7 +541,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7"></path><path d="M6 10v10h12V10M10 20v-6h4v6"></path></svg>
       </button>
     </div>
-    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4.1</span></div>
+    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4.2</span></div>
   </div>
 
   <button id="panelToggle" class="panelEdgeToggle" type="button" data-open="true" aria-label="設定パネルを閉じる">
@@ -661,6 +661,7 @@
         </svg>
         等圧線リスト
       </h2>
+      <div style="margin:6px 0 10px;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:11px;line-height:1.5"><label style="display:flex;align-items:center;gap:6px"><input id="samePressureGuide" type="checkbox" checked> 同じ気圧の水平面を確認</label><div id="samePressureStatus" aria-live="polite">等圧線を選ぶと、同じ気圧の線を水平面で比較できます。</div><button id="samePressureSide" type="button" disabled style="margin-top:5px">真横から確認（平行透視）</button></div>
       <div id="list"></div>
     </div>
   </aside>
@@ -696,7 +697,7 @@
     <p>設定パネルの「表示スタイル」で、等圧線を「パイプ」「壁」「立体」から選べます。「壁」はパイプと同じ幅で地面から等圧線の高さまで立ち上がります。「立体」は天気図内を細かな格子で解析し、各位置で最も近い等圧線の高さを割り当て、水平な台地面と高さが変わる境界の垂直面を持つ建築のコンター模型のような段状地形として表示します。色は高さに応じて赤から青へ変化し、色相補正と透明度をスライダーで調整できます。</p>
 
     <h3>4. 等圧線の高さを変える</h3>
-    <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます。</p>
+    <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます（自動高さOFF時のみ）。自動高さONでは同じ気圧の線を同一Z座標に固定します。等圧線を選ぶと同じ気圧の全ての表示中の線と水平面の枠が橙色になり、「真横から確認」で平行透視の正面図を表示できます。</p>
 
     <h3>5. 自動高さ</h3>
     <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。高さの比例尺度は全日時で共通で、初期値50%では1 hPaあたり3表示単位、最大100%では6表示単位です。海岸線・文字・前線は初期状態では最上部の等圧線より上に配置し、等圧線とは別の高さ設定で調整できます。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
@@ -932,6 +933,7 @@ scene.add(basis);
 
 /* ==== containers ==== */
 const chartGroup=new THREE.Group(); scene.add(chartGroup);
+const pressureComparisonGroup=new THREE.Group();scene.add(pressureComparisonGroup);
 const rootLines=new THREE.Group(); chartGroup.add(rootLines);
 const weatherOverlayRoot=new THREE.Group(); chartGroup.add(weatherOverlayRoot);
 const landOverlayGroup=new THREE.Group();
@@ -1592,7 +1594,7 @@ function applyItemTransform(it){
   }
 
   if(it.geometryMode==='solidContour'){
-    it.pipeMesh.position.set(0,0,z+0.8);
+    it.pipeMesh.position.set(0,0,z);
     it.pickPipeMesh.position.set(0,0,z);
     it.pipeMesh.scale.set(1,1,1);
     it.pickPipeMesh.scale.set(1,1,1);
@@ -3501,6 +3503,7 @@ function stitchSubpathSegments(segments){
 async function loadSVGFromString(svgText,{resetView=false}={}){
   selectedItem=null; hoveredItem=null; terrainGridCache=null;
   rootLines.clear(); items=[]; ui.list.innerHTML='';
+  updatePressureComparison();
 
   const metaDoc=new DOMParser().parseFromString(svgText,'image/svg+xml');
   const lineMeta=[...metaDoc.querySelectorAll('[data-isobar-line="1"]')].map(el=>({
@@ -4144,9 +4147,64 @@ function setSelectedItem(it,{scroll=true}={}){
   if(selectedItem?.hoverMesh && (selectedItem.ui?.vis?.checked ?? true)){
     selectedItem.hoverMesh.visible=true;
   }
+  updatePressureComparison();
 }
 
 /* ==== auto / update ==== */
+
+function syncAutomaticPressureHeights(){
+  if(!ui.autoMode.checked)return;
+  const spacing=Math.max(.2,Math.min(1,parseFloat(ui.gapFactor.value)||.5));
+  const scale=Math.max(.0001,Math.abs(chartGroup.scale.z||1));
+  const levels=new Map();
+  for(const it of items){
+    if(!Number.isFinite(it.actualPressure))continue;
+    if(!levels.has(it.actualPressure))levels.set(it.actualPressure,pressureToWorldHeight(it.actualPressure,spacing)/scale);
+    it.height=it.autoTarget=levels.get(it.actualPressure);
+    if(it.ui?.slider)it.ui.slider.value=String(it.height);
+    if(it.ui?.num)it.ui.num.value=it.height.toFixed(2);
+  }
+}
+function refreshHeightEditing(){
+  for(const it of items){
+    if(it.ui?.slider)it.ui.slider.disabled=ui.autoMode.checked;
+    if(it.ui?.num)it.ui.num.disabled=ui.autoMode.checked;
+  }
+}
+function updatePressureComparison(){
+  for(const ch of [...pressureComparisonGroup.children]){
+    pressureComparisonGroup.remove(ch);disposeObject(ch);
+  }
+  const enabled=document.getElementById('samePressureGuide')?.checked;
+  const status=document.getElementById('samePressureStatus');
+  const button=document.getElementById('samePressureSide');
+  const selected=selectedItem;
+  if(!enabled||!selected||!items.includes(selected)||!Number.isFinite(selected.actualPressure)||!currentLinesGroup){
+    if(status)status.textContent='等圧線を選ぶと、同じ気圧の線を水平面で比較できます。';
+    if(button)button.disabled=true;
+    return;
+  }
+  const peers=items.filter(it=>it.actualPressure===selected.actualPressure&&(it.ui?.vis?.checked??true));
+  currentLinesGroup.updateWorldMatrix(true,false);
+  const worldZ=it=>currentLinesGroup.localToWorld(new THREE.Vector3(0,0,it.height*HEIGHT_SCALE)).z;
+  const z=worldZ(selected);
+  const gap=peers.length?Math.max(...peers.map(it=>Math.abs(worldZ(it)-z))):0;
+  if(status)status.textContent=selected.actualPressure+' hPa：'+peers.length+'本 ／ ワールドZ '+z.toFixed(2)+' ／ 最大Z差 '+gap.toFixed(4)+(gap<.0001?'（同一水平面）':'（高さ不一致）');
+  if(button)button.disabled=false;
+  // Guide is a horizontal world-coordinate frame, independent of camera and terrain.
+  const {origin,xLength,yLength}=coordinateFrame;
+  const x=origin.x,y=origin.y;
+  const corners=[[x,y],[x+xLength,y],[x+xLength,y+yLength],[x,y+yLength],[x,y]];
+  const guideMaterial=new THREE.LineBasicMaterial({color:0xe29300,transparent:true,opacity:.85,depthTest:false,depthWrite:false});
+  const frame=new THREE.Line(new THREE.BufferGeometry().setFromPoints(corners.map(p=>new THREE.Vector3(p[0],p[1],z))),guideMaterial);
+  frame.renderOrder=80;pressureComparisonGroup.add(frame);
+  for(const it of peers){
+    const p=it.pathPoints.map(v=>currentLinesGroup.localToWorld(new THREE.Vector3(v.x,v.y,it.height*HEIGHT_SCALE)));
+    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(p),new THREE.LineBasicMaterial({color:0xffb000,depthTest:false,depthWrite:false,transparent:true,opacity:1}));
+    line.renderOrder=81;pressureComparisonGroup.add(line);
+  }
+}
+
 function applyAutoHeights(){
   const spacing=Math.max(0.2,Math.min(1,parseFloat(ui.gapFactor.value)||0.5));
   const worldScale=Math.max(0.0001,Math.abs(chartGroup.scale.z||1));
@@ -4187,6 +4245,8 @@ function applyAutoHeights(){
   updateHeightsAndColors();
 }
 function updateHeightsAndColors(){
+  syncAutomaticPressureHeights();
+  refreshHeightEditing();
   for(const it of items){
     applyItemTransform(it);
     applyItemAppearance(it);
@@ -4194,6 +4254,7 @@ function updateHeightsAndColors(){
   updateLineNumberLabels();
   updateWeatherOverlayHeight();
   rebuildSolidTerrain();
+  updatePressureComparison();
 }
 
 /* ==== パネル ==== */
@@ -4239,6 +4300,8 @@ function buildList(orderByPressure=false){
       if(it.lineLabelSprite) it.lineLabelSprite.visible=vis.checked&&ui.lineNumberVisible.checked;
       terrainGridCache=null;
       rebuildSolidTerrain();
+      updateWeatherOverlayHeight();
+      updatePressureComparison();
     };
 
     const tag=document.createElement('span');
@@ -4267,6 +4330,7 @@ function buildList(orderByPressure=false){
     num.title='高さ（Z）';
 
     const syncHeight=(v,source)=>{
+      if(ui.autoMode.checked){syncAutomaticPressureHeights();return;}
       if(String(v).trim()==='') return;
       const value=Number(v);
       if(!Number.isFinite(value)) return;
@@ -4291,6 +4355,8 @@ function buildList(orderByPressure=false){
 
     it.listIndex=i;
     it.ui={slider,num,vis,card};
+    slider.disabled=num.disabled=ui.autoMode.checked;
+    num.title=slider.title='自動高さONでは気圧値から高さを固定します。手動で高さを変更するには自動高さをOFFにしてください。';
 
     card.addEventListener('click',()=>{
       setSelectedItem(it,{scroll:false});
@@ -4356,6 +4422,12 @@ ui.canvas.addEventListener('pointerdown',(e)=>{
   const hit = pickFromClientXY(e.clientX, e.clientY);
   if(hit){
     setSelectedItem(hit,{scroll:true});
+    if(ui.autoMode.checked){
+      focusPanelCardForItem(hit);
+      updateHudByClientXY(e.clientX,e.clientY,hit.height,'自動高さ固定 / Z');
+      e.preventDefault();
+      return;
+    }
     draggingItem = hit;
     lastClientY = e.clientY;
     controls.enabled = false;
@@ -4956,6 +5028,7 @@ async function loadProjectSVG(svgText){
   await buildOrUpdateWeatherPlane(bgText);
 
   rootLines.clear(); items=[]; ui.list.innerHTML='';
+  updatePressureComparison();
   const isoGroup = svg.querySelector('g#isobars3d[data-app="3disobarsplus"]');
   if(!isoGroup){ console.warn('isobars3d グループが見つかりません'); return; }
 
@@ -4970,7 +5043,7 @@ async function loadProjectSVG(svgText){
     const visible = poly.getAttribute('data-visible')!=="0";
     const userColorFlag = poly.getAttribute('data-usercolor');
 
-    const pathPoints = (pts3.length? pts3 : pts2.map(p=>new THREE.Vector3(p.x, -p.y, 0)));
+    const pathPoints = (pts3.length? pts3.map(p=>new THREE.Vector3(p.x,p.y,0)) : pts2.map(p=>new THREE.Vector3(p.x, -p.y, 0)));
 
     const userColor=(userColorFlag==='1')?stroke:null;
 
@@ -5334,6 +5407,7 @@ function shiftJmaSelection(delta){
 function clearCurrentWeatherForMissing(){
   selectedItem=null;hoveredItem=null;terrainGridCache=null;
   rootLines.clear();items=[];ui.list.innerHTML='';
+  updatePressureComparison();
   clearOverlayGroup(landOverlayGroup);
   clearOverlayGroup(mapTextOverlayGroup);
   clearOverlayGroup(frontOverlayGroup);
@@ -5608,6 +5682,8 @@ ui.autoMode.addEventListener('change', ()=>{
   else { for(const it of items){ it.height=0; if(it.ui?.slider) it.ui.slider.value=0; if(it.ui?.num) it.ui.num.value='0.00'; } updateCoordinateFrame(); updateHeightsAndColors(); }
   if(ui.viewSelect.value==='all') setDefaultObliqueView();
 });
+document.getElementById('samePressureGuide').addEventListener('change',updatePressureComparison);
+document.getElementById('samePressureSide').addEventListener('click',()=>{ui.projection.value='ortho';if(camera.isPerspectiveCamera)useOrthographic();camera.zoom=1;viewFront();camera.updateProjectionMatrix();});
 ui.gapFactor.addEventListener('input', ()=>{ if(ui.autoMode.checked) applyAutoHeights(); });
 ui.pressureDatumMode.addEventListener('change',()=>{ if(ui.autoMode.checked){ applyAutoHeights(); if(ui.viewSelect.value==='all') setDefaultObliqueView(); } });
 
