@@ -541,7 +541,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7"></path><path d="M6 10v10h12V10M10 20v-6h4v6"></path></svg>
       </button>
     </div>
-    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4.2</span></div>
+    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r5</span></div>
   </div>
 
   <button id="panelToggle" class="panelEdgeToggle" type="button" data-open="true" aria-label="設定パネルを閉じる">
@@ -700,7 +700,7 @@
     <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます（自動高さOFF時のみ）。自動高さONでは同じ気圧の線を同一Z座標に固定します。等圧線を選ぶと同じ気圧の全ての表示中の線と水平面の枠が橙色になり、「真横から確認」で平行透視の正面図を表示できます。</p>
 
     <h3>5. 自動高さ</h3>
-    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。高さの比例尺度は全日時で共通で、初期値50%では1 hPaあたり3表示単位、最大100%では6表示単位です。海岸線・文字・前線は初期状態では最上部の等圧線より上に配置し、等圧線とは別の高さ設定で調整できます。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
+    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。太線は20 hPa刻み、通常の細線は4 hPa刻み、細い破線は2 hPa補助線として扱います。隣接線の横断順と中心気圧を全体で照合し、矛盾が残る場合は要確認と表示します。高さの比例尺度は全日時で共通で、初期値50%では1 hPaあたり3表示単位、最大100%では6表示単位です。海岸線・文字・前線は初期状態では最上部の等圧線より上に配置し、等圧線とは別の高さ設定で調整できます。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
 
     <h3>6. 表示と保存</h3>
     <p>「保存」では、現在選択している表示モード（パイプ・壁・立体）をSTLとして保存できます。また「設定情報＋天気図を保存」では、元の気象庁SVG、等圧線ごとの高さ、表示モード、色・透明度、抽出情報の設定、カメラ視点などを1つの設定ファイルに保存します。「ファイル」からその設定情報を読み込むと、保存時の表示を再現できます。</p>
@@ -3508,7 +3508,8 @@ async function loadSVGFromString(svgText,{resetView=false}={}){
   const metaDoc=new DOMParser().parseFromString(svgText,'image/svg+xml');
   const lineMeta=[...metaDoc.querySelectorAll('[data-isobar-line="1"]')].map(el=>({
     kind:el.getAttribute('data-isobar-kind')||'normal',
-    step:parseFloat(el.getAttribute('data-isobar-step')||'4')||4
+    step:parseFloat(el.getAttribute('data-isobar-step')||'4')||4,
+    group:el.getAttribute('data-isobar-group')
   }));
 
   const loader=new SVGLoader(); let data;
@@ -3522,7 +3523,7 @@ async function loadSVGFromString(svgText,{resetView=false}={}){
   for(const p of data.paths){
     const sourcePathIndex=pathIndex;
     const node=p.userData?.node;
-    const meta=node?.hasAttribute('data-isobar-line')?{kind:node.getAttribute('data-isobar-kind')||'normal',step:Number(node.getAttribute('data-isobar-step'))||4}:lineMeta[pathIndex]||{kind:'normal',step:4};
+    const meta=node?.hasAttribute('data-isobar-line')?{kind:node.getAttribute('data-isobar-kind')||'normal',step:Number(node.getAttribute('data-isobar-step'))||4,group:node.getAttribute('data-isobar-group')}:lineMeta[pathIndex]||{kind:'normal',step:4};
     pathIndex++;
 
     const rawSegments=[];
@@ -3545,7 +3546,7 @@ async function loadSVGFromString(svgText,{resetView=false}={}){
         height:0,ui:{},centroid:cen,pressure:undefined,area,autoTarget:0,
         userColor:null,kind:'svg',geometryMode:'pipe',
         isobarKind:meta.kind,isobarStep:meta.step,pressureSource:'',
-        sourcePathIndex
+        sourcePathIndex,sourceContourGroup:meta.group??null
       };
       items.push(it);
     }
@@ -3756,7 +3757,7 @@ function pointToPolylineDistance2(point,points){
   return best;
 }
 function pressureTypeLabel(it){
-  return it.isobarKind==='aux' ? '2 hPa補助線' : '4 hPa等圧線';
+  return it.isobarKind==='major'?'20 hPa太線':it.isobarKind==='aux'?'2 hPa補助線':'4 hPa等圧線';
 }
 function assignActualPressureValues(){
   const labs=readPressureLabels(lastRawSvgText).map(lb=>({x:lb.x,y:-lb.y,value:lb.value}));
@@ -3922,6 +3923,174 @@ function solveLocalPressureOrder(contours,centers,inside,nearest,crossings,next)
     }
   }
 }
+function pressureDomain(kind,anchor,inner=false){
+  if(Number.isFinite(anchor))return [anchor];
+  const values=[];
+  for(let p=850;p<=1090;p+=2){
+    if(kind==='major'?p%20===0:kind==='aux'?p%4===2:(p%4===0&&p%20!==0)||(inner&&p%4===2))values.push(p);
+  }
+  return values;
+}
+
+function pressurePairCost(a,b,edge){
+  const d=b-a,abs=Math.abs(d);
+  // Consecutive isobars must not skip regular levels. Equal values can occur on
+  // separate branches across a saddle, but not on a verified monotone crossing.
+  const expected=edge.step||4;
+  const distancePenalty=abs===0?0:abs===expected?0:abs===2&&expected===4?1:Math.min(50,2+Math.abs(abs-expected)*1.5);
+  let cost=edge.w*distancePenalty;
+  if(edge.up||edge.down){
+    const directionPenalty=sign=>d*sign===expected?0:d*sign>0&&abs<=4?1: d===0?3: 5+Math.min(20,abs);
+    cost+=edge.up*directionPenalty(1)+edge.down*directionPenalty(-1);
+  }
+  return cost;
+}
+
+function fitPressureGraph(nodes,edges){
+  const adj=nodes.map(()=>[]);
+  for(const e of edges){adj[e.a].push(e);adj[e.b].push(e);}
+  const unary=(n,p)=>Number.isFinite(n.prior)?Math.min(12,Math.abs(p-n.prior)*.08):Math.abs(p-1012)*.015;
+  const cost=(v,i,p)=>unary(nodes[i],p)+adj[i].reduce((sum,e)=>sum+pressurePairCost(e.a===i?p:v[e.a],e.b===i?p:v[e.b],e),0);
+  const total=v=>nodes.reduce((n,x,i)=>n+unary(x,v[i]),0)+edges.reduce((n,e)=>n+pressurePairCost(v[e.a],v[e.b],e),0);
+  const snap=(n,p)=>n.domain.reduce((a,b)=>Math.abs(b-p)<Math.abs(a-p)?b:a);
+  const seeds=[0,-20,20,-40,40];
+  let best=null,bestCost=Infinity;
+  const order=nodes.map((_,i)=>i).sort((i,j)=>nodes[i].domain.length-nodes[j].domain.length||adj[j].length-adj[i].length);
+  for(const offset of seeds){
+    const v=nodes.map(n=>snap(n,(Number.isFinite(n.prior)?n.prior:1012)+offset));
+    // Propagate from anchored nodes before coordinate optimization.
+    const seen=new Set(order.filter(i=>nodes[i].domain.length===1));
+    for(let round=0;round<nodes.length;round++){
+      let changed=false;
+      for(const i of order){if(seen.has(i))continue;const links=adj[i].filter(e=>seen.has(e.a===i?e.b:e.a));if(!links.length)continue;
+        let score=Infinity,pick=v[i];
+        for(const p of nodes[i].domain){const q=unary(nodes[i],p)+links.reduce((z,e)=>z+pressurePairCost(e.a===i?p:v[e.a],e.b===i?p:v[e.b],e),0);if(q<score){score=q;pick=p;}}
+        v[i]=pick;seen.add(i);changed=true;
+      }
+      if(!changed)break;
+    }
+    for(let pass=0;pass<55;pass++){
+      let changed=false;const seq=pass%2?order.slice().reverse():order;
+      for(const i of seq){if(nodes[i].domain.length===1)continue;let p0=v[i],c0=cost(v,i,p0);
+        for(const p of nodes[i].domain){const c=cost(v,i,p);if(c<c0-1e-8){c0=c;p0=p;}}
+        if(p0!==v[i]){v[i]=p0;changed=true;}
+      }
+      if(!changed)break;
+    }
+    const c=total(v);if(c<bestCost){bestCost=c;best=v.slice();}
+  }
+  return best;
+}
+
+function reconstructPressureGraph(contours,centers){
+  if(!contours.length)return {edges:0,conflicts:0};
+  const nodes=[],byGroup=new Map(),nodeFor=new Map();
+  for(const it of contours){
+    const group=it.sourceContourGroup!=null?'g'+it.sourceContourGroup:null;
+    let n=group!==null?byGroup.get(group):undefined;
+    if(!n){n={id:nodes.length,kind:it.isobarKind,items:[],prior:it.actualPressure,anchor:undefined,inner:false};nodes.push(n);if(group!==null)byGroup.set(group,n);}
+    n.items.push(it);nodeFor.set(it,n);
+    if(['図中ラベル','手動確認'].includes(it.actualPressureSource)&&Number.isFinite(it.actualPressure)){n.anchor=it.actualPressure;n.anchorSource=it.actualPressureSource;}
+  }
+  const inside=(c,it)=>it.isClosed&&pointInPolygon2D(c,it.pathPoints);
+  const diag=Math.hypot(lastSvgDims?.w||1000,lastSvgDims?.h||1000);
+  const edges=new Map();
+  const add=(a,b,w,sign=0,step)=>{
+    if(a===b)return;let i=a.id,j=b.id;if(i>j){[i,j]=[j,i];sign=-sign;}
+    const k=i+':'+j;let e=edges.get(k);
+    if(!e){e={a:i,b:j,w:0,up:0,down:0,step:step||((a.kind==='aux'||b.kind==='aux')?2:4)};edges.set(k,e);}
+    e.w=Math.min(8,e.w+w);
+    if(sign>0)e.up=Math.min(9,e.up+w);
+    if(sign<0)e.down=Math.min(9,e.down+w);
+  };
+  // Closed inner rings provide the documented center anchor. The innermost
+  // non-typhoon contour is a special 2 hPa center contour when required.
+  for(const c of centers){
+    const rings=contours.filter(it=>inside(c,it)&&centers.filter(q=>inside(q,it)).every(q=>q.sign===c.sign)).sort((a,b)=>a.area-b.area);
+    if(!rings.length)continue;
+    const first=nodeFor.get(rings[0]);first.inner=true;
+    if(Number.isFinite(c.value)&&c.label!=='TY'&&centers.filter(q=>inside(q,rings[0])).length===1){
+      if(first.anchor==null&&(first.kind!=='major'||c.value%20===0)){
+        first.anchor=c.value;first.anchorSource='中心気圧（最内周）';
+      }
+    }
+    for(let i=1;i<rings.length;i++)add(nodeFor.get(rings[i-1]),nodeFor.get(rings[i]),5,-c.sign,undefined);
+  }
+  // Make spatially sampled rays from center points and local contour normals.
+  // Consecutive crossings are geometric adjacency, not SVG or list order.
+  const segs=contours.flatMap(it=>{
+    const pts=normalizedContourPoints(it.pathPoints,180),n=nodeFor.get(it),arr=[];
+    for(let i=0;i<pts.length-(it.isClosed?0:1);i++){const p=pts[i],q=pts[(i+1)%pts.length];arr.push({n,p,q});}
+    return arr;
+  });
+  const ray=(p,q)=>{
+    const rx=q.x-p.x,ry=q.y-p.y,found=[];
+    for(const {n,p:a,q:b} of segs){
+      const sx=b.x-a.x,sy=b.y-a.y,det=rx*sy-ry*sx;
+      if(Math.abs(det)<1e-9)continue;
+      const ax=a.x-p.x,ay=a.y-p.y,t=(ax*sy-ay*sx)/det,u=(ax*ry-ay*rx)/det;
+      if(t>1e-6&&t<1-1e-6&&u>=0&&u<1)found.push({n,t,x:p.x+t*rx,y:p.y+t*ry});
+    }
+    found.sort((a,b)=>a.t-b.t);
+    return found.filter((h,i)=>!i||h.n!==found[i-1].n||Math.abs(h.t-found[i-1].t)>1e-5);
+  };
+  const nearestCenter=h=>centers.reduce((a,b)=>!a||Math.hypot(b.x-h.x,b.y-h.y)<Math.hypot(a.x-h.x,a.y-h.y)?b:a,null);
+  for(const c of centers){
+    for(let i=0;i<48;i++){
+      const t=i*Math.PI/24,q={x:c.x+diag*Math.cos(t),y:c.y+diag*Math.sin(t)},hits=ray(c,q);
+      const seen=new Set();let previous=null,monotone=true;
+      for(const h of hits){
+        if(seen.has(h.n.id))monotone=false;
+        if(nearestCenter(h)!==c)monotone=false;
+        if(previous&&previous.n!==h.n)add(previous.n,h.n,.6,monotone?-c.sign:0);
+        seen.add(h.n.id);previous=h;
+      }
+    }
+  }
+  // Between opposite centers, if the crossing count matches both observed
+  // endpoint pressures, that complete transect is a strong monotone constraint.
+  for(const c of centers)for(const d of centers){
+    if(c.sign>=d.sign||!Number.isFinite(c.value)||!Number.isFinite(d.value))continue;
+    const hits=ray(c,d),unique=new Set(hits.map(h=>h.n.id));
+    if(hits.length<2||unique.size!==hits.length)continue;
+    const regular=hits.reduce((v,h)=>v+(h.n.kind==='aux'?2:4),0);
+    const delta=d.value-c.value;
+    if(delta<0||Math.abs(regular-delta)>8)continue;
+    for(let i=1;i<hits.length;i++)add(hits[i-1].n,hits[i].n,2,1);
+  }
+  for(const it of contours){
+    const pts=normalizedContourPoints(it.pathPoints,90),n=nodeFor.get(it);
+    const stride=Math.max(1,Math.floor((pts.length-2)/12));
+    for(let i=1;i<pts.length-1;i+=stride){
+      const p=pts[i],a=pts[i-1],b=pts[i+1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+      if(len<1e-6)continue;
+      for(const sign of [-1,1]){
+        const q={x:p.x-sign*dy/len*diag*.24,y:p.y+sign*dx/len*diag*.24};
+        const hit=ray(p,q).find(h=>h.n!==n);
+        if(hit)add(n,hit.n,.35,0);
+      }
+    }
+  }
+  for(const n of nodes){
+    // Reject an incompatible automatic anchor rather than violate a thick-line rule.
+    if(n.kind==='major'&&Number.isFinite(n.anchor)&&n.anchor%20!==0){n.anchor=undefined;n.anchorSource=undefined;}
+    n.domain=pressureDomain(n.kind,n.anchor,n.inner);
+  }
+  const links=[...edges.values()],values=fitPressureGraph(nodes,links);
+  let conflicts=0;
+  for(const e of links){
+    const delta=values[e.b]-values[e.a];
+    if(Math.abs(delta)>4||(e.up>=3&&e.up>e.down*2&&delta<=0)||(e.down>=3&&e.down>e.up*2&&delta>=0))conflicts++;
+  }
+  for(const n of nodes)for(const it of n.items){
+    it.actualPressure=values[n.id];
+    it.centerPressureAnchor=n.anchorSource==='中心気圧（最内周）';
+    it.actualPressureSource=n.anchorSource||'推定：線種・隣接順・中心気圧の全体整合';
+    it.pressureGraphConflict=links.some(e=>(e.a===n.id||e.b===n.id)&&Math.abs(values[e.a]-values[e.b])>4);
+  }
+  return {edges:links.length,conflicts};
+}
+
 function completeEstimatedPressures(contours,centers){
   const nearest=(p,pts)=>{
     let best=null,d2=Infinity;
@@ -3946,6 +4115,7 @@ function completeEstimatedPressures(contours,centers){
     return ts;
   };
   solveLocalPressureOrder(contours,centers,pointInPolygon2D,nearest,crossings,nextRegularPressure);
+  return reconstructPressureGraph(contours,centers);
 }
 
 async function assignPressuresFromLabelsOrAreas(){
@@ -3973,9 +4143,9 @@ async function assignPressuresFromLabelsOrAreas(){
   }
 
   assignActualPressureValues();
-  completeEstimatedPressures(items,centers);
-  enforceNestedPressureOrder(items,centers);
+  const graph=completeEstimatedPressures(items,centers);
   const audit=auditPressureReconstruction(items,centers,labs);
+  audit.graph=graph;
   if(ui.labelInfo){
     ui.labelInfo.hidden=false;
     ui.labelInfo.textContent=pressureAuditText(audit);
@@ -3991,7 +4161,7 @@ function auditPressureReconstruction(contours,centers,labels){
   const out={total:contours.length,labels:labels.length,centers:centers.length,centerValues:centers.filter(c=>Number.isFinite(c.value)).length,unanchored:0,centerConflicts:[],nestedConflicts:[],invalid:[]};
   for(const it of contours){
     if(!['図中ラベル','中心気圧（最内周）'].includes(it.actualPressureSource)) out.unanchored++;
-    if(!Number.isFinite(it.actualPressure)||it.actualPressure<800||it.actualPressure>1100) out.invalid.push(contours.indexOf(it)+1);
+    if(!Number.isFinite(it.actualPressure)||it.actualPressure<800||it.actualPressure>1100||(it.isobarKind==='major'&&it.actualPressure%20!==0)) out.invalid.push(contours.indexOf(it)+1);
     const parent=it.parentContour;
     if(!it.isClosed||!parent) continue;
     const enclosed=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
@@ -4008,7 +4178,7 @@ function auditPressureReconstruction(contours,centers,labels){
   return out;
 }
 function pressureAuditText(a){
-  const conflicts=a.centerConflicts.length+a.nestedConflicts.length;
+  const conflicts=a.centerConflicts.length+a.nestedConflicts.length+a.invalid.length+(a.graph?.conflicts||0);
   return '気圧推定：中心 '+a.centerValues+'/'+a.centers+'件読取・推定 '+a.unanchored+'/'+a.total+'本'+(conflicts?'・高低関係要確認 '+conflicts+'件':'')+'（参考表示）';
 }
 function nextRegularPressure(p,step,outward){
@@ -4212,7 +4382,6 @@ function applyAutoHeights(){
   if(items.some(it=>!Number.isFinite(it.actualPressure))){
     const centers=readPressureCenters(lastRawSvgText||'');
     completeEstimatedPressures(items,centers);
-    enforceNestedPressureOrder(items,centers);
   }
   const pressureOf=it=>it.actualPressure;
   const withP=items.filter(it=>Number.isFinite(pressureOf(it))).sort((a,b)=>pressureOf(a)-pressureOf(b));
@@ -4310,7 +4479,7 @@ function buildList(orderByPressure=false){
     const typeText=pressureTypeLabel(it);
     tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
     tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
-    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;it.actualPressure=v;it.actualPressureSource='手動確認';tag.querySelector('strong').textContent=v+' hPa';if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;ui.labelInfo.textContent=unresolved?'気圧未確定 '+unresolved+'本：気圧値の確認が必要':'気圧値を手動修正しました（他の線は推定を含みます）';});
+    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;if(it.isobarKind==='major'&&v%20!==0){alert('太い等圧線は20 hPa刻みです。');pressureInput.value=it.actualPressure;return;}it.actualPressure=v;it.actualPressureSource='手動確認';const graph=completeEstimatedPressures(items,readPressureCenters(lastRawSvgText||''));buildList(true);if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;ui.labelInfo.textContent=unresolved?'気圧未確定 '+unresolved+'本：気圧値の確認が必要':'気圧値を手動修正しました（他の線は推定を含みます）';});
 
     t.append(chip,vis,tag,pressureInput);
     card.appendChild(t);
@@ -4627,7 +4796,8 @@ function extractIsobarsOnly(svgText){
   outSvg.setAttribute('width',String(w));
   outSvg.setAttribute('height',String(h));
 
-  let kept=0,aux=0;
+  let kept=0,aux=0,groupSerial=0;
+  const sourceGroups=new Map();
   contours.forEach(cont=>{
     cont.querySelectorAll('path, polyline').forEach(el=>{
       const cls=classifyIsobarElement(el,cont,w,h);
@@ -4639,8 +4809,11 @@ function extractIsobarsOnly(svgText){
       dup.setAttribute('data-isobar-line','1');
       dup.setAttribute('data-isobar-kind',cls.kind);
       dup.setAttribute('data-isobar-step',String(cls.step));
+      let sourceGroup=el;while(sourceGroup.parentElement&&sourceGroup.parentElement!==cont)sourceGroup=sourceGroup.parentElement;
+      if(!sourceGroups.has(sourceGroup))sourceGroups.set(sourceGroup,String(groupSerial++));
+      dup.setAttribute('data-isobar-group',sourceGroups.get(sourceGroup));
       if(!dup.getAttribute('stroke')||dup.getAttribute('stroke')==='none') dup.setAttribute('stroke','#9aa4b2');
-      if(!dup.getAttribute('stroke-width')) dup.setAttribute('stroke-width','1');
+      dup.setAttribute('stroke-width',cls.kind==='major'?'2':'1');
       outSvg.appendChild(dup);
       kept++;
       if(cls.kind==='aux') aux++;
@@ -4699,6 +4872,7 @@ function buildProjectSVG(){
     if(it.actualPressureSource) poly.setAttribute("data-hpa-source",it.actualPressureSource);
     if(it.isobarKind) poly.setAttribute("data-isobar-kind",it.isobarKind);
     if(it.isobarStep) poly.setAttribute("data-isobar-step",String(it.isobarStep));
+    if(it.sourceContourGroup!=null)poly.setAttribute('data-isobar-group',String(it.sourceContourGroup));
     poly.setAttribute("data-visible", (it.ui?.vis?.checked ?? true) ? "1":"0");
     poly.setAttribute("data-kind", it.kind||'svg');
     poly.setAttribute("data-usercolor", it.userColor ? "1":"0");
@@ -5056,7 +5230,7 @@ async function loadProjectSVG(svgText){
       userColor,kind:'svg',geometryMode:'pipe',
       actualPressure:poly.hasAttribute('data-hpa')?Number(poly.getAttribute('data-hpa')):undefined,
       actualPressureSource:poly.getAttribute('data-hpa-source')||'未確定',
-      isobarKind:poly.getAttribute('data-isobar-kind')||'normal',isobarStep:Number(poly.getAttribute('data-isobar-step'))||4
+      isobarKind:poly.getAttribute('data-isobar-kind')||'normal',isobarStep:Number(poly.getAttribute('data-isobar-step'))||4,sourceContourGroup:poly.getAttribute('data-isobar-group')
     };
     items.push(it);
   }
