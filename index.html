@@ -541,7 +541,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7"></path><path d="M6 10v10h12V10M10 20v-6h4v6"></path></svg>
       </button>
     </div>
-    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r5</span></div>
+    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r5.1</span></div>
   </div>
 
   <button id="panelToggle" class="panelEdgeToggle" type="button" data-open="true" aria-label="設定パネルを閉じる">
@@ -3994,10 +3994,10 @@ function reconstructPressureGraph(contours,centers){
   }
   const inside=(c,it)=>it.isClosed&&pointInPolygon2D(c,it.pathPoints);
   const diag=Math.hypot(lastSvgDims?.w||1000,lastSvgDims?.h||1000);
-  const edges=new Map();
+  const edges=new Map(),blockedPairs=new Set();
   const add=(a,b,w,sign=0,step)=>{
     if(a===b)return;let i=a.id,j=b.id;if(i>j){[i,j]=[j,i];sign=-sign;}
-    const k=i+':'+j;let e=edges.get(k);
+    const k=i+':'+j;if(blockedPairs.has(k))return;let e=edges.get(k);
     if(!e){e={a:i,b:j,w:0,up:0,down:0,step:step||((a.kind==='aux'||b.kind==='aux')?2:4)};edges.set(k,e);}
     e.w=Math.min(8,e.w+w);
     if(sign>0)e.up=Math.min(9,e.up+w);
@@ -4014,7 +4014,11 @@ function reconstructPressureGraph(contours,centers){
         first.anchor=c.value;first.anchorSource='中心気圧（最内周）';
       }
     }
-    for(let i=1;i<rings.length;i++)add(nodeFor.get(rings[i-1]),nodeFor.get(rings[i]),5,-c.sign,undefined);
+    const chain=[...new Set(rings.map(it=>nodeFor.get(it)))];
+    for(let i=0;i<chain.length;i++)for(let j=i+2;j<chain.length;j++){
+      const key=[chain[i].id,chain[j].id].sort((a,b)=>a-b).join(':');blockedPairs.add(key);edges.delete(key);
+    }
+    for(let i=1;i<chain.length;i++)add(chain[i-1],chain[i],8,-c.sign,undefined);
   }
   // Make spatially sampled rays from center points and local contour normals.
   // Consecutive crossings are geometric adjacency, not SVG or list order.
@@ -4066,8 +4070,8 @@ function reconstructPressureGraph(contours,centers){
       if(len<1e-6)continue;
       for(const sign of [-1,1]){
         const q={x:p.x-sign*dy/len*diag*.24,y:p.y+sign*dx/len*diag*.24};
-        const hit=ray(p,q).find(h=>h.n!==n);
-        if(hit)add(n,hit.n,.35,0);
+        const hit=ray(p,q)[0];
+        if(hit&&hit.n!==n)add(n,hit.n,.35,0);
       }
     }
   }
@@ -4080,13 +4084,14 @@ function reconstructPressureGraph(contours,centers){
   let conflicts=0;
   for(const e of links){
     const delta=values[e.b]-values[e.a];
-    if(Math.abs(delta)>4||(e.up>=3&&e.up>e.down*2&&delta<=0)||(e.down>=3&&e.down>e.up*2&&delta>=0))conflicts++;
+    e.conflict=(e.w>=2&&Math.abs(delta)>4)||(e.up>=3&&e.up>e.down*2&&delta<=0)||(e.down>=3&&e.down>e.up*2&&delta>=0);
+    if(e.conflict)conflicts++;
   }
   for(const n of nodes)for(const it of n.items){
     it.actualPressure=values[n.id];
     it.centerPressureAnchor=n.anchorSource==='中心気圧（最内周）';
     it.actualPressureSource=n.anchorSource||'推定：線種・隣接順・中心気圧の全体整合';
-    it.pressureGraphConflict=links.some(e=>(e.a===n.id||e.b===n.id)&&Math.abs(values[e.a]-values[e.b])>4);
+    it.pressureGraphConflict=links.some(e=>(e.a===n.id||e.b===n.id)&&e.conflict);
   }
   return {edges:links.length,conflicts};
 }
@@ -4477,9 +4482,9 @@ function buildList(orderByPressure=false){
     tag.className='small muted';
     const pressureText=Number.isFinite(it.actualPressure)?(it.actualPressureSource==='手動確認'?'':'約 ')+Math.round(it.actualPressure)+' hPa':'気圧未確定';
     const typeText=pressureTypeLabel(it);
-    tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
-    tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
-    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;if(it.isobarKind==='major'&&v%20!==0){alert('太い等圧線は20 hPa刻みです。');pressureInput.value=it.actualPressure;return;}it.actualPressure=v;it.actualPressureSource='手動確認';const graph=completeEstimatedPressures(items,readPressureCenters(lastRawSvgText||''));buildList(true);if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;ui.labelInfo.textContent=unresolved?'気圧未確定 '+unresolved+'本：気圧値の確認が必要':'気圧値を手動修正しました（他の線は推定を含みます）';});
+    tag.title=(it.actualPressureSource?'気圧値：'+it.actualPressureSource:'')+(it.pressureGraphConflict?'／隣接関係の矛盾：要確認':'');
+    tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>'+(it.pressureGraphConflict?' <span style="color:#a25b13;font-size:10px">要確認</span>':'');
+    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;if(it.isobarKind==='major'&&v%20!==0){alert('太い等圧線は20 hPa刻みです。');pressureInput.value=it.actualPressure;return;}it.actualPressure=v;it.actualPressureSource='手動確認';const centers=readPressureCenters(lastRawSvgText||'');const graph=completeEstimatedPressures(items,centers);buildList(true);if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;const audit=auditPressureReconstruction(items,centers,readPressureLabels(lastRawSvgText||''));audit.graph=graph;ui.labelInfo.textContent=pressureAuditText(audit);});
 
     t.append(chip,vis,tag,pressureInput);
     card.appendChild(t);
