@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>3D天気図</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cg%20fill%3D%22none%22%20stroke%3D%22%232563a8%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223.6%22%3E%3C%2Fcircle%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M12%202.2v2.2M12%2019.6v2.2M2.2%2012h2.2M19.6%2012h2.2M5.1%205.1l1.55%201.55M17.35%2017.35l1.55%201.55M18.9%205.1l-1.55%201.55M6.65%2017.35L5.1%2018.9%22%3E%3C%2Fpath%3E%0A%20%20%20%20%20%20%20%20%20%20%3C%2Fg%3E%0A%20%20%20%20%20%20%20%20%3C%2Fsvg%3E">
 
 <!-- Google Fonts（丸ゴ） -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2469,7 +2470,7 @@ function prepareFineTerrainGrid(visibleItems,bounds){
   // 距離判定用の線を適度に再サンプリング。格子自体は細かくするが、
   // 距離計算は線分への正確な距離なので形状を保てる。
   const lineData=visibleItems.map(it=>{
-    const pts=normalizedContourPoints(it.pathPoints,42);
+    const pts=normalizedContourPoints(it.pathPoints,120);
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     const segs=[];
     for(const p of pts){
@@ -2511,7 +2512,7 @@ function prepareFineTerrainGrid(visibleItems,bounds){
     }
   }
 
-  const smoothedOwners=smoothTerrainOwners(owners,nx,ny,2);
+  const smoothedOwners=owners; // no majority filter: preserve narrow pressure bands
 
   terrainGridCache={
     key,nx,ny,dx,dy,bounds:{...bounds},owners:smoothedOwners,visibleItems:[...visibleItems]
@@ -3661,7 +3662,9 @@ function assignActualPressureValues(){
     let anchorIndex=arr.findIndex(it=>isFinite(it.actualPressure));
     if(anchorIndex<0 && Number.isFinite(g.center.value) && arr[0]?.isClosed && pointInPolygon2D(g.center,arr[0].pathPoints)){
       const step=arr[0].isobarStep||4;
-      arr[0].actualPressure=g.center.sign<0?Math.ceil((g.center.value+1e-6)/step)*step:Math.floor((g.center.value-1e-6)/step)*step;
+      arr[0].actualPressure=g.center.label==='TY'
+        ?(g.center.sign<0?Math.ceil((g.center.value+1e-6)/step)*step:Math.floor((g.center.value-1e-6)/step)*step)
+        :g.center.value;
       arr[0].actualPressureSource='中心気圧から推定';anchorIndex=0;
     }
     let anchorPressure=anchorIndex>=0?arr[anchorIndex].actualPressure:undefined;
@@ -3829,26 +3832,64 @@ async function assignPressuresFromLabelsOrAreas(){
   assignActualPressureValues();
   anchorClosedPressureSystems(items,centers);
   enforceNestedPressureOrder(items,centers);
-  const estimated=items.filter(it=>it.actualPressureSource!=='図中ラベル').length;
-  if(ui.labelInfo){ui.labelInfo.hidden=false;ui.labelInfo.textContent=estimated?'気圧値は一部推定（'+estimated+'/'+items.length+'本）・時刻共通の高さ基準':'気圧値：図中ラベル';}
+  const audit=auditPressureReconstruction(items,centers,labs);
+  if(ui.labelInfo){
+    ui.labelInfo.hidden=false;
+    ui.labelInfo.textContent=pressureAuditText(audit);
+    ui.labelInfo.title='等圧線ラベルの対応・中心気圧の読取・閉曲線の高低関係の検査。地形の完全一致を保証するものではありません。';
+  }
+  console.info('JMA pressure reconstruction audit',audit);
 
 }
 
 // 閉曲線の内側に同じ種類の中心があるときだけ高低関係を補正。
 // 外側から内側へ処理し、混在するH/Lの領域には強制しない。
+function auditPressureReconstruction(contours,centers,labels){
+  const out={total:contours.length,labels:labels.length,centers:centers.length,centerValues:centers.filter(c=>Number.isFinite(c.value)).length,unanchored:0,centerConflicts:[],nestedConflicts:[],invalid:[]};
+  for(const it of contours){
+    if(!['図中ラベル','中心気圧（最内周）'].includes(it.actualPressureSource)) out.unanchored++;
+    if(!Number.isFinite(it.actualPressure)||it.actualPressure<800||it.actualPressure>1100) out.invalid.push(contours.indexOf(it)+1);
+    const parent=it.parentContour;
+    if(!it.isClosed||!parent) continue;
+    const enclosed=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
+    const outer=centers.filter(pc=>pointInPolygon2D(pc,parent.pathPoints));
+    if(enclosed.length===1&&outer.length===1&&enclosed[0]===outer[0]&&Number.isFinite(it.actualPressure)&&Number.isFinite(parent.actualPressure)){
+      if(enclosed[0].sign*(it.actualPressure-parent.actualPressure)<=0) out.nestedConflicts.push({inner:it.actualPressure,outer:parent.actualPressure,center:enclosed[0].label});
+    }
+  }
+  for(const pc of centers){
+    if(!Number.isFinite(pc.value)||pc.label==='TY'||!['H','L','TD'].includes(pc.label)) continue;
+    const rings=contours.filter(it=>it.isClosed&&pointInPolygon2D(pc,it.pathPoints)&&centers.filter(q=>pointInPolygon2D(q,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
+    if(rings.length&&rings[0].actualPressure!==pc.value) out.centerConflicts.push({center:pc.value,inner:rings[0].actualPressure});
+  }
+  return out;
+}
+function pressureAuditText(a){
+  const conflicts=a.centerConflicts.length+a.nestedConflicts.length+a.invalid.length;
+  return '気圧検証：数値ラベル '+a.labels+'件／中心気圧 '+a.centerValues+'/'+a.centers+'件・推定 '+a.unanchored+'/'+a.total+'本'+(conflicts?'・不整合 '+conflicts+'件':'')+'（完全一致未確認）';
+}
+function nextRegularPressure(p,step,outward){
+  return outward>0?Math.floor((p+1e-6)/step)*step+step:Math.ceil((p-1e-6)/step)*step-step;
+}
 function anchorClosedPressureSystems(contours,centers){
+  for(const it of contours) it.centerPressureAnchor=false;
   for(const center of centers){
-    if(!Number.isFinite(center.value)) continue;
+    // JMA: innermost isobar equals center pressure, with typhoon exceptions.
+    if(!Number.isFinite(center.value)||center.label==='TY'||!['H','L','TD'].includes(center.label)) continue;
     const rings=contours.filter(it=>it.isClosed&&pointInPolygon2D(center,it.pathPoints)&&centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
+    if(!rings.length) continue;
     let p=center.value;
-    for(const it of rings){
-      const step=it.isobarKind==='aux'?2:4;
-      p=center.sign<0?Math.ceil((p+1e-6)/step)*step:Math.floor((p-1e-6)/step)*step;
+    for(let i=0;i<rings.length;i++){
+      const it=rings[i];
+      if(i>0) p=nextRegularPressure(p,it.isobarKind==='aux'?2:4,-center.sign);
       if(it.actualPressureSource==='図中ラベル'){p=it.actualPressure;continue;}
-      it.actualPressure=p;it.actualPressureSource='中心気圧と包含関係から推定';
+      it.actualPressure=p;
+      it.centerPressureAnchor=i===0;
+      it.actualPressureSource=i===0?'中心気圧（最内周）':'中心気圧と包含関係から推定';
     }
   }
 }
+
 function enforceNestedPressureOrder(contours,centers){
   const ordered=contours.filter(it=>it.isClosed).sort((a,b)=>b.area-a.area);
   for(const it of ordered){
@@ -3856,12 +3897,13 @@ function enforceNestedPressureOrder(contours,centers){
     if(!parent || !Number.isFinite(parent.actualPressure)||!Number.isFinite(it.actualPressure)) continue;
     const inside=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
     if(!inside.length || !inside.every(pc=>pc.sign===inside[0].sign)) continue;
-    if(it.actualPressureSource==='図中ラベル') continue;
+    if(it.actualPressureSource==='図中ラベル'||it.centerPressureAnchor) continue;
     const outerCenters=centers.filter(pc=>pointInPolygon2D(pc,parent.pathPoints));
     if(outerCenters.some(pc=>pc.sign!==inside[0].sign)) continue;
     const sign=inside[0].sign;
     const step=(it.isobarKind==='aux'||parent.isobarKind==='aux')?2:4;
     const target=parent.actualPressure+sign*step;
+    if(it.actualPressureSource==='中心気圧と包含関係から推定') continue;
     if(sign*(it.actualPressure-parent.actualPressure)<step){
       it.actualPressure=target;
       it.actualPressureSource='包含関係から補正';
@@ -4047,7 +4089,7 @@ function buildList(orderByPressure=false){
 
     const tag=document.createElement('span');
     tag.className='small muted';
-    const pressureText=isFinite(it.actualPressure)?(it.actualPressureSource==='図中ラベル'?'':'約 ')+Math.round(it.actualPressure)+' hPa':'— hPa';
+    const pressureText=Number.isFinite(it.actualPressure)?(it.centerPressureAnchor?'': '約 ')+Math.round(it.actualPressure)+' hPa':'— hPa';
     const typeText=pressureTypeLabel(it);
     tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
     tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
@@ -5165,7 +5207,7 @@ async function loadJmaDirect({silentMissing=false,resetView=false}={}){
     if(resetView) setDefaultObliqueView();
     else restoreCameraState(savedCamera);
 
-    setJmaStatus(`天気図：${label}`);
+    setJmaStatus(`天気図：${label}${ui.labelInfo?.textContent?"｜"+ui.labelInfo.textContent:""}`);
     console.info('JMA SVG source:',url);
     return true;
   }catch(err){
