@@ -1237,7 +1237,7 @@ setDefaultObliqueView();
 
 /* ==== helpers ==== */
 function colorFromHeight(h,maxH){ if(maxH<=0 || h<=0) return new THREE.Color(0xff0000); const t=Math.min(Math.max(h/maxH,0),1); const c=new THREE.Color(); c.setHSL((2/3)*t,1,0.55); return c; }
-function currentMaxHeightStrict(){ if(!items.length) return 0; let m=0; for(const it of items) if(it.height>m) m=it.height; return m; }
+function currentMaxHeightStrict(){ if(ui.autoMode.checked) return AUTO_HEIGHT_WORLD_MAX/Math.max(.0001,Math.abs(chartGroup.scale.z||1))*Math.max(.2,Math.min(1,parseFloat(ui.gapFactor.value)||.82)); if(!items.length) return 0; let m=0; for(const it of items) if(it.height>m) m=it.height; return m; }
 
 /* ==== geometry ==== */
 function buildTubeGeometry(points, radius){
@@ -3555,7 +3555,7 @@ function estimateXY(el){
 function readPressureLabels(svgText){
   const doc=new DOMParser().parseFromString(svgText,'image/svg+xml');
   const labels=[];
-  for(const t of doc.querySelectorAll('text')){
+  for(const t of doc.querySelectorAll('g#weatherChart g.contour text')){
     const raw=(t.textContent||'').trim();
     const m=raw.match(/(?:^|\D)(8\d\d|9\d\d|10\d\d)(?:\D|$)/);
     if(!m) continue;
@@ -3597,18 +3597,20 @@ function readPressureCenters(svgText){
     const cls=def[0],sign=def[1],label=def[2];
     for(const g of doc.querySelectorAll('g#weatherChart g.'+cls)){
       const p=firstGeometryCenter(g);
-      if(p) out.push({x:p.x,y:-p.y,sign,label});
+      if(p){
+        const values=[...g.querySelectorAll('text')].map(t=>(t.textContent||'').trim()).map(t=>t.match(/^(8\d\d|9\d\d|10\d\d|1100)(?:\s*hPa)?$/i)).filter(Boolean);
+        out.push({x:p.x,y:-p.y,sign,label,value:values.length?Number(values[0][1]):undefined});
+      }
     }
   }
   return out;
 }
 function pointToPolylineDistance2(point,points){
-  const pts=decimatePoints(points,80);
   let best=Infinity;
-  for(const p of pts){
-    const dx=p.x-point.x,dy=p.y-point.y;
-    const d2=dx*dx+dy*dy;
-    if(d2<best) best=d2;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y;
+    const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy||1)));
+    best=Math.min(best,(point.x-a.x-t*dx)**2+(point.y-a.y-t*dy)**2);
   }
   return best;
 }
@@ -3657,6 +3659,11 @@ function assignActualPressureValues(){
     );
 
     let anchorIndex=arr.findIndex(it=>isFinite(it.actualPressure));
+    if(anchorIndex<0 && Number.isFinite(g.center.value) && arr[0]?.isClosed && pointInPolygon2D(g.center,arr[0].pathPoints)){
+      const step=arr[0].isobarStep||4;
+      arr[0].actualPressure=g.center.sign<0?Math.ceil((g.center.value+1e-6)/step)*step:Math.floor((g.center.value-1e-6)/step)*step;
+      arr[0].actualPressureSource='中心気圧から推定';anchorIndex=0;
+    }
     let anchorPressure=anchorIndex>=0?arr[anchorIndex].actualPressure:undefined;
 
     if(anchorIndex<0 && labs.length){
@@ -3820,11 +3827,28 @@ async function assignPressuresFromLabelsOrAreas(){
   }
 
   assignActualPressureValues();
+  anchorClosedPressureSystems(items,centers);
   enforceNestedPressureOrder(items,centers);
+  const estimated=items.filter(it=>it.actualPressureSource!=='図中ラベル').length;
+  if(ui.labelInfo){ui.labelInfo.hidden=false;ui.labelInfo.textContent=estimated?'気圧値は一部推定（'+estimated+'/'+items.length+'本）・時刻共通の高さ基準':'気圧値：図中ラベル';}
+
 }
 
 // 閉曲線の内側に同じ種類の中心があるときだけ高低関係を補正。
 // 外側から内側へ処理し、混在するH/Lの領域には強制しない。
+function anchorClosedPressureSystems(contours,centers){
+  for(const center of centers){
+    if(!Number.isFinite(center.value)) continue;
+    const rings=contours.filter(it=>it.isClosed&&pointInPolygon2D(center,it.pathPoints)&&centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
+    let p=center.value;
+    for(const it of rings){
+      const step=it.isobarKind==='aux'?2:4;
+      p=center.sign<0?Math.ceil((p+1e-6)/step)*step:Math.floor((p-1e-6)/step)*step;
+      if(it.actualPressureSource==='図中ラベル'){p=it.actualPressure;continue;}
+      it.actualPressure=p;it.actualPressureSource='中心気圧と包含関係から推定';
+    }
+  }
+}
 function enforceNestedPressureOrder(contours,centers){
   const ordered=contours.filter(it=>it.isClosed).sort((a,b)=>b.area-a.area);
   for(const it of ordered){
@@ -3832,6 +3856,9 @@ function enforceNestedPressureOrder(contours,centers){
     if(!parent || !Number.isFinite(parent.actualPressure)||!Number.isFinite(it.actualPressure)) continue;
     const inside=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
     if(!inside.length || !inside.every(pc=>pc.sign===inside[0].sign)) continue;
+    if(it.actualPressureSource==='図中ラベル') continue;
+    const outerCenters=centers.filter(pc=>pointInPolygon2D(pc,parent.pathPoints));
+    if(outerCenters.some(pc=>pc.sign!==inside[0].sign)) continue;
     const sign=inside[0].sign;
     const step=(it.isobarKind==='aux'||parent.isobarKind==='aux')?2:4;
     const target=parent.actualPressure+sign*step;
@@ -3952,9 +3979,10 @@ function applyAutoHeights(){
     updateHeightsAndColors();
     return;
   }
-  const minP=pressureOf(withP[0]),maxP=pressureOf(withP[n-1]);
+  // Fixed pressure datum across dates, not per-chart extrema.
+  const minP=940,maxP=1060;
   withP.forEach(it=>{
-    const t=maxP===minP?0:(pressureOf(it)-minP)/(maxP-minP);
+    const t=(pressureOf(it)-minP)/(maxP-minP);
     it.autoTarget=t*maxLocalHeight;
     it.height=it.autoTarget;
     if(it.ui?.slider) it.ui.slider.value=it.height;
@@ -4019,7 +4047,7 @@ function buildList(orderByPressure=false){
 
     const tag=document.createElement('span');
     tag.className='small muted';
-    const pressureText=isFinite(it.actualPressure)?Math.round(it.actualPressure)+' hPa':'— hPa';
+    const pressureText=isFinite(it.actualPressure)?(it.actualPressureSource==='図中ラベル'?'':'約 ')+Math.round(it.actualPressure)+' hPa':'— hPa';
     const typeText=pressureTypeLabel(it);
     tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
     tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
