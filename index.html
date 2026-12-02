@@ -603,8 +603,9 @@
         <input id="autoMode" type="checkbox" title="等圧線の高さを自動配置">
       </div>
       <div class="row settingRow"><label>高さの間隔</label><input id="gapFactor" type="range" min="0.2" max="1" step="0.02" value="1" title="全日時共通の高さ倍率。100%で1 hPaあたり6表示単位。気圧値は変更しません"></div>
+      <div class="row settingRow"><label for="pressureDatumMode">高さの基準</label><select id="pressureDatumMode" title="気圧値と高さ間隔は変えず、表示の基準面のみ選択します"><option value="near" selected>天気図に近づける</option><option value="fixed">全日時共通（940 hPa）</option></select></div>
       <div id="pressureScaleRange" style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0">表示気圧範囲：未読込</div>
-      <div style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0 6px">全日時共通：940 hPaを高さ0とし、100%で1 hPaあたり6表示単位。色は960〜1040 hPaを赤〜青に対応。推定値を含みます。</div>
+      <div style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0 6px">高さ間隔は全日時共通：100%で1 hPaあたり6表示単位。色は960〜1040 hPaを赤〜青に対応。推定値を含みます。</div>
       <div class="row settingRow"><label>線番号</label><input id="lineNumberVisible" type="checkbox" checked title="3D上の線番号を表示"></div>
       <span id="labelInfo" hidden></span>
     </div>
@@ -698,7 +699,7 @@
     <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます。</p>
 
     <h3>5. 自動高さ</h3>
-    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。全日時で同じ基準（940 hPaを高さ0）と比例尺度を使い、100%では1 hPaあたり6表示単位です。高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
+    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。高さの比例尺度は全日時で共通で、100%では1 hPaあたり6表示単位です。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
 
     <h3>6. 表示と保存</h3>
     <p>「保存」では、現在選択している表示モード（パイプ・壁・立体）をSTLとして保存できます。また「設定情報＋天気図を保存」では、元の気象庁SVG、等圧線ごとの高さ、表示モード、色・透明度、抽出情報の設定、カメラ視点などを1つの設定ファイルに保存します。「ファイル」からその設定情報を読み込むと、保存時の表示を再現できます。</p>
@@ -737,9 +738,10 @@ const DISPLAY_PRESSURE_MAX = 1060;
 const AUTO_HEIGHT_WORLD_MAX = 720;
 const DISPLAY_COLOR_MIN = 960;
 const DISPLAY_COLOR_MAX = 1040;
-function pressureToWorldHeight(pressure,spacing){
+let activePressureDatum=DISPLAY_PRESSURE_MIN;
+function pressureToWorldHeight(pressure,spacing,datum=activePressureDatum){
   // Extrapolate instead of flattening real pressures beyond the reference interval.
-  return (pressure-DISPLAY_PRESSURE_MIN)*AUTO_HEIGHT_WORLD_MAX/(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN)*spacing;
+  return (pressure-datum)*AUTO_HEIGHT_WORLD_MAX/(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN)*spacing;
 }
 
 /* ==== DOM refs ==== */
@@ -793,6 +795,7 @@ const ui = {
   frontOverlayVisible: document.getElementById('frontOverlayVisible'),
   autoMode: document.getElementById('autoMode'),
   gapFactor: document.getElementById('gapFactor'),
+  pressureDatumMode: document.getElementById('pressureDatumMode'),
   labelInfo: document.getElementById('labelInfo'),
   list: document.getElementById('list'),
 };
@@ -968,7 +971,6 @@ function updateCoordinateFrame(){
   const xLen=Math.max(120,(bounds.maxX-bounds.minX)*scale);
   const yLen=Math.max(120,(bounds.maxY-bounds.minY)*scale);
   const zLen=Math.max(220,Math.min(340,Math.max(xLen,yLen)*.52),
-    AUTO_HEIGHT_WORLD_MAX+45,
     ...items.filter(it=>Number.isFinite(it.height)).map(it=>it.height*HEIGHT_SCALE*scale+45));
 
   coordinateFrame={origin,xLength:xLen,yLength:yLen,zLength:zLen};
@@ -1253,7 +1255,7 @@ setDefaultObliqueView();
 function colorFromHeight(h,maxH){
   let t=maxH>0?h/maxH:0;
   if(ui.autoMode.checked&&maxH>0){
-    const p=DISPLAY_PRESSURE_MIN+t*(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN);
+    const p=activePressureDatum+t*(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN);
     t=(p-DISPLAY_COLOR_MIN)/(DISPLAY_COLOR_MAX-DISPLAY_COLOR_MIN);
   }
   // Only color saturates outside the color scale; Z remains linear.
@@ -4110,12 +4112,18 @@ function applyAutoHeights(){
   const pressureOf=it=>it.actualPressure;
   const withP=items.filter(it=>Number.isFinite(pressureOf(it))).sort((a,b)=>pressureOf(a)-pressureOf(b));
   const n=withP.length;
+  const range=document.getElementById('pressureScaleRange');
   if(!n){
+    activePressureDatum=DISPLAY_PRESSURE_MIN;
+    if(range) range.textContent='表示気圧範囲：未確定';
     items.forEach(it=>it.height=0);
+    updateCoordinateFrame();
     updateHeightsAndColors();
     return;
   }
-  // Fixed datum and fixed slope across dates. Do not change measured or estimated hPa.
+  const pMin=pressureOf(withP[0]),pMax=pressureOf(withP[n-1]);
+  // Translate the vertical origin only. Slope and actual pressure remain identical across dates.
+  activePressureDatum=ui.pressureDatumMode.value==='fixed'?DISPLAY_PRESSURE_MIN:pMin-4;
   withP.forEach(it=>{
     it.autoTarget=pressureToWorldHeight(pressureOf(it),spacing)/worldScale;
     it.height=it.autoTarget;
@@ -4126,12 +4134,9 @@ function applyAutoHeights(){
     }
     if(it.ui?.num) it.ui.num.value=it.height.toFixed(2);
   });
-  const pMin=pressureOf(withP[0]),pMax=pressureOf(withP[n-1]);
-  const range=document.getElementById('pressureScaleRange');
-  if(range)range.textContent='表示気圧範囲：'+pMin+'〜'+pMax+' hPa（差 '+(pMax-pMin)+' hPa）';
-  // Keep the existing camera untouched; only extend the coordinate frame if required.
-  const needed=Math.max(AUTO_HEIGHT_WORLD_MAX+45,...withP.map(it=>it.height*HEIGHT_SCALE*worldScale+45));
-  if(needed>coordinateFrame.zLength) updateCoordinateFrame();
+  if(range)range.textContent='表示気圧範囲：'+pMin+'〜'+pMax+' hPa（差 '+(pMax-pMin)+' hPa）｜高さ0：'+activePressureDatum+' hPa';
+  // Rebuild the axis in either direction: avoid leaving a large empty frame after changing datum.
+  updateCoordinateFrame();
   updateHeightsAndColors();
 }
 function updateHeightsAndColors(){
@@ -4587,6 +4592,8 @@ function buildProjectSVG(){
     app:"3disobarsplus",
     savedAt: new Date().toISOString(),
     autoMode: ui.autoMode.checked,
+    gapFactor:parseFloat(ui.gapFactor.value),
+    pressureDatumMode:ui.pressureDatumMode.value,
     displayMode: ui.displayMode.value,
     displayHue: parseFloat(ui.displayHue.value),
     displayOpacity: parseFloat(ui.displayOpacity.value),
@@ -4666,6 +4673,7 @@ function captureDisplaySettings(){
     overlayHeight:parseFloat(ui.overlayHeight.value),
     autoMode:ui.autoMode.checked,
     gapFactor:parseFloat(ui.gapFactor.value),
+    pressureDatumMode:ui.pressureDatumMode.value,
     lineNumberVisible:ui.lineNumberVisible.checked,
     displayMode:ui.displayMode.value,
     displayHue:parseFloat(ui.displayHue.value),
@@ -4744,6 +4752,7 @@ function applyDisplaySettings(s={}){
   }
   if(typeof s.autoMode==='boolean') ui.autoMode.checked=s.autoMode;
   if(isFinite(s.gapFactor)) ui.gapFactor.value=String(s.gapFactor);
+  if(['near','fixed'].includes(s.pressureDatumMode)) ui.pressureDatumMode.value=s.pressureDatumMode;
   if(typeof s.lineNumberVisible==='boolean') ui.lineNumberVisible.checked=s.lineNumberVisible;
   if(s.displayMode&&['pipe','wall','solid'].includes(s.displayMode)) ui.displayMode.value=s.displayMode;
   if(isFinite(s.displayHue)) ui.displayHue.value=String(s.displayHue);
@@ -4763,6 +4772,7 @@ function applyDisplaySettings(s={}){
   updateWeatherOverlayHeight();
   updateStyleControlLabels();
   rebuildAllDisplayGeometry();
+  if(ui.autoMode.checked) applyAutoHeights();
   updateSolidContourUI();
   updateLineNumberLabels();
 
@@ -4872,6 +4882,9 @@ async function loadProjectSVG(svgText){
   try{
     const metaText=svg.querySelector('metadata')?.textContent||'';
     const meta=metaText?JSON.parse(metaText):null;
+    if(typeof meta?.autoMode==='boolean') ui.autoMode.checked=meta.autoMode;
+    if(Number.isFinite(meta?.gapFactor)) ui.gapFactor.value=String(meta.gapFactor);
+    if(['near','fixed'].includes(meta?.pressureDatumMode)) ui.pressureDatumMode.value=meta.pressureDatumMode;
     if(meta?.displayMode && ['pipe','wall','solid'].includes(meta.displayMode)) ui.displayMode.value=meta.displayMode;
     if(isFinite(meta?.displayHue)) ui.displayHue.value=String(meta.displayHue);
     if(isFinite(meta?.displayOpacity)) ui.displayOpacity.value=String(meta.displayOpacity);
@@ -4946,7 +4959,8 @@ async function loadProjectSVG(svgText){
   updateCoordinateFrame();
 
   buildList(true);
-  updateHeightsAndColors();
+  if(ui.autoMode.checked) applyAutoHeights();
+  else updateHeightsAndColors();
   setDefaultObliqueView();
 }
 
@@ -5544,9 +5558,11 @@ ui.panelToggle.addEventListener('click',()=>{
 });
 ui.autoMode.addEventListener('change', ()=>{
   if(ui.autoMode.checked) applyAutoHeights();
-  else { for(const it of items){ it.height=0; if(it.ui?.slider) it.ui.slider.value=0; if(it.ui?.num) it.ui.num.value='0.00'; } updateHeightsAndColors(); }
+  else { for(const it of items){ it.height=0; if(it.ui?.slider) it.ui.slider.value=0; if(it.ui?.num) it.ui.num.value='0.00'; } updateCoordinateFrame(); updateHeightsAndColors(); }
+  if(ui.viewSelect.value==='all') setDefaultObliqueView();
 });
 ui.gapFactor.addEventListener('input', ()=>{ if(ui.autoMode.checked) applyAutoHeights(); });
+ui.pressureDatumMode.addEventListener('change',()=>{ if(ui.autoMode.checked){ applyAutoHeights(); if(ui.viewSelect.value==='all') setDefaultObliqueView(); } });
 
 /* 初期可視：設定UIの初期値をそのまま反映 */
 basis.visible=ui.basisVisible.checked;
