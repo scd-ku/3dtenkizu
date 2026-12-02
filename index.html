@@ -602,7 +602,9 @@
         <div><strong>自動高さ</strong><small>気圧の順序からZ位置を自動配置します</small></div>
         <input id="autoMode" type="checkbox" title="等圧線の高さを自動配置">
       </div>
-      <div class="row settingRow"><label>高さの間隔</label><input id="gapFactor" type="range" min="0.2" max="1" step="0.02" value="0.82"></div>
+      <div class="row settingRow"><label>高さの間隔</label><input id="gapFactor" type="range" min="0.2" max="1" step="0.02" value="0.82" title="全日時共通の高さ倍率。気圧値は変更しません"></div>
+      <div id="pressureScaleRange" style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0">表示気圧範囲：未読込</div>
+      <div style="font-size:11px;color:#52667b;line-height:1.5;margin:3px 0 6px">全日時共通：940 hPaを高さ0、色は960〜1040 hPaを赤〜青に対応。推定値を含みます。</div>
       <div class="row settingRow"><label>線番号</label><input id="lineNumberVisible" type="checkbox" checked title="3D上の線番号を表示"></div>
       <span id="labelInfo" hidden></span>
     </div>
@@ -729,7 +731,16 @@ const HEIGHT_SCALE = 1;
 const DRAG_SENSITIVITY = 0.30;
 const SAMPLE_DENSITY = 240;
 const AXIS_LENGTH = 300;
-const AUTO_HEIGHT_WORLD_MAX = 225;
+// Common pressure datum for every date. 420 / 120 = 3.5 world units per hPa at 100%.
+const DISPLAY_PRESSURE_MIN = 940;
+const DISPLAY_PRESSURE_MAX = 1060;
+const AUTO_HEIGHT_WORLD_MAX = 420;
+const DISPLAY_COLOR_MIN = 960;
+const DISPLAY_COLOR_MAX = 1040;
+function pressureToWorldHeight(pressure,spacing){
+  // Extrapolate instead of flattening real pressures beyond the reference interval.
+  return (pressure-DISPLAY_PRESSURE_MIN)*AUTO_HEIGHT_WORLD_MAX/(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN)*spacing;
+}
 
 /* ==== DOM refs ==== */
 const ui = {
@@ -956,7 +967,9 @@ function updateCoordinateFrame(){
   );
   const xLen=Math.max(120,(bounds.maxX-bounds.minX)*scale);
   const yLen=Math.max(120,(bounds.maxY-bounds.minY)*scale);
-  const zLen=Math.max(220,Math.min(340,Math.max(xLen,yLen)*.52));
+  const zLen=Math.max(220,Math.min(340,Math.max(xLen,yLen)*.52),
+    AUTO_HEIGHT_WORLD_MAX+45,
+    ...items.filter(it=>Number.isFinite(it.height)).map(it=>it.height*HEIGHT_SCALE*scale+45));
 
   coordinateFrame={origin,xLength:xLen,yLength:yLen,zLength:zLen};
   basis.position.copy(origin);
@@ -1237,7 +1250,16 @@ function viewLeft(){setOrthogonalView('left');}
 setDefaultObliqueView();
 
 /* ==== helpers ==== */
-function colorFromHeight(h,maxH){ if(maxH<=0 || h<=0) return new THREE.Color(0xff0000); const t=Math.min(Math.max(h/maxH,0),1); const c=new THREE.Color(); c.setHSL((2/3)*t,1,0.55); return c; }
+function colorFromHeight(h,maxH){
+  let t=maxH>0?h/maxH:0;
+  if(ui.autoMode.checked&&maxH>0){
+    const p=DISPLAY_PRESSURE_MIN+t*(DISPLAY_PRESSURE_MAX-DISPLAY_PRESSURE_MIN);
+    t=(p-DISPLAY_COLOR_MIN)/(DISPLAY_COLOR_MAX-DISPLAY_COLOR_MIN);
+  }
+  // Only color saturates outside the color scale; Z remains linear.
+  t=Math.max(0,Math.min(1,t));
+  const c=new THREE.Color();c.setHSL((2/3)*t,1,.55);return c;
+}
 function currentMaxHeightStrict(){ if(ui.autoMode.checked) return AUTO_HEIGHT_WORLD_MAX/Math.max(.0001,Math.abs(chartGroup.scale.z||1))*Math.max(.2,Math.min(1,parseFloat(ui.gapFactor.value)||.82)); if(!items.length) return 0; let m=0; for(const it of items) if(it.height>m) m=it.height; return m; }
 
 /* ==== geometry ==== */
@@ -4083,8 +4105,6 @@ function setSelectedItem(it,{scroll=true}={}){
 function applyAutoHeights(){
   const spacing=Math.max(0.2,Math.min(1,parseFloat(ui.gapFactor.value)||0.82));
   const worldScale=Math.max(0.0001,Math.abs(chartGroup.scale.z||1));
-  // chartGroupで拡大縮小された後も、最高点がZ軸矢印(300)より十分内側に収まる。
-  const maxLocalHeight=(AUTO_HEIGHT_WORLD_MAX/worldScale)*spacing;
   // Older saved projects may not contain pressure values: restore a provisional scale.
   if(items.some(it=>!Number.isFinite(it.actualPressure))) completeEstimatedPressures(items,readPressureCenters(lastRawSvgText||''));
   const pressureOf=it=>it.actualPressure;
@@ -4095,15 +4115,23 @@ function applyAutoHeights(){
     updateHeightsAndColors();
     return;
   }
-  // Fixed pressure datum across dates, not per-chart extrema.
-  const minP=940,maxP=1060;
+  // Fixed datum and fixed slope across dates. Do not change measured or estimated hPa.
   withP.forEach(it=>{
-    const t=Math.max(0,Math.min(1,(pressureOf(it)-minP)/(maxP-minP)));
-    it.autoTarget=t*maxLocalHeight;
+    it.autoTarget=pressureToWorldHeight(pressureOf(it),spacing)/worldScale;
     it.height=it.autoTarget;
-    if(it.ui?.slider) it.ui.slider.value=it.height;
+    if(it.ui?.slider){
+      if(it.height<Number(it.ui.slider.min)) it.ui.slider.min=String(Math.floor(it.height));
+      if(it.height>Number(it.ui.slider.max)) it.ui.slider.max=String(Math.ceil(it.height));
+      it.ui.slider.value=it.height;
+    }
     if(it.ui?.num) it.ui.num.value=it.height.toFixed(2);
   });
+  const pMin=pressureOf(withP[0]),pMax=pressureOf(withP[n-1]);
+  const range=document.getElementById('pressureScaleRange');
+  if(range)range.textContent='表示気圧範囲：'+pMin+'〜'+pMax+' hPa（差 '+(pMax-pMin)+' hPa）';
+  // Keep the existing camera untouched; only extend the coordinate frame if required.
+  const needed=Math.max(AUTO_HEIGHT_WORLD_MAX+45,...withP.map(it=>it.height*HEIGHT_SCALE*worldScale+45));
+  if(needed>coordinateFrame.zLength) updateCoordinateFrame();
   updateHeightsAndColors();
 }
 function updateHeightsAndColors(){
