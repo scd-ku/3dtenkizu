@@ -541,7 +541,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7"></path><path d="M6 10v10h12V10M10 20v-6h4v6"></path></svg>
       </button>
     </div>
-    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 自動高さ・抽出情報・視点修正版">· v2026.12.02-r3</span></div>
+    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4</span></div>
   </div>
 
   <button id="panelToggle" class="panelEdgeToggle" type="button" data-open="true" aria-label="設定パネルを閉じる">
@@ -581,7 +581,7 @@
       <div class="settingSubhead">抽出情報</div>
       <div class="settingSubgroup">
         <div class="row settingRow"><label>太さ</label><input id="overlayThickness" type="range" min="0" max="4.0" step="0.1" value="1.2" title="0で抽出情報を非表示"></div>
-        <div class="row settingRow"><label>高さ</label><input id="overlayHeight" type="range" min="0" max="1" step="0.01" value="0" title="左端：天気図面（初期値）／右端：最上部の等圧線"></div>
+        <div class="row settingRow"><label>高さ</label><input id="overlayHeight" type="range" min="0" max="1" step="0.01" value="1" title="左端：天気図面／右端：最上部の等圧線より上（初期値）"></div>
         <div class="row settingRow"><label>海岸線</label><input id="landOverlayVisible" type="checkbox" checked></div>
         <div class="row settingRow"><label>文字・数値</label><input id="mapTextVisible" type="checkbox" checked></div>
         <div class="row settingRow"><label>前線</label><input id="frontOverlayVisible" type="checkbox" checked></div>
@@ -699,7 +699,7 @@
     <p>マウスを等圧線に重ねるとオレンジ色に強調され、気圧と高さが表示されます。等圧線を上下にドラッグすると高さを変更できます。Shiftキーを押しながら動かすと細かく、Altキーを押しながら動かすと大きく変更できます。右側パネルのスライダーや数値入力でも調整できます。</p>
 
     <h3>5. 自動高さ</h3>
-    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。高さの比例尺度は全日時で共通で、初期値50%では1 hPaあたり3表示単位、最大100%では6表示単位です。海岸線・文字・前線は初期状態では天気図面に配置し、等圧線とは別の高さ設定で調整できます。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
+    <p>「全体設定」の「自動高さ」をONにすると、気圧値ラベルが取得できる場合はその値を使い、取得できない場合は高気圧（H）・低気圧（L）・低圧部・熱帯低気圧（TD）・台風の中心位置と等圧線の包含関係から相対的な高低を推定します。細い破線は2 hPaの補助等圧線として通常の4 hPa等圧線の半分の間隔で扱います。高さの比例尺度は全日時で共通で、初期値50%では1 hPaあたり3表示単位、最大100%では6表示単位です。海岸線・文字・前線は初期状態では最上部の等圧線より上に配置し、等圧線とは別の高さ設定で調整できます。「天気図に近づける」では最低気圧の4 hPa下を表示基準面にし、余分な空間を省きます。絶対高さの比較には「全日時共通（940 hPa）」を選びます。基準面や高さの間隔を変更しても気圧値や色は変わりません。最高点はZ軸矢印の内側に収まります。</p>
 
     <h3>6. 表示と保存</h3>
     <p>「保存」では、現在選択している表示モード（パイプ・壁・立体）をSTLとして保存できます。また「設定情報＋天気図を保存」では、元の気象庁SVG、等圧線ごとの高さ、表示モード、色・透明度、抽出情報の設定、カメラ視点などを1つの設定ファイルに保存します。「ファイル」からその設定情報を読み込むと、保存時の表示を再現できます。</p>
@@ -3423,7 +3423,7 @@ function updateWeatherOverlayHeight(){
   const visible=items.filter(it=>it.ui?.vis?.checked??true);
   const maxLocal=visible.length?Math.max(0,...visible.map(it=>it.height*HEIGHT_SCALE)):0;
   const raw=parseFloat(ui.overlayHeight?.value);
-  const t=THREE.MathUtils.clamp(Number.isFinite(raw)?raw:0,0,1);
+  const t=THREE.MathUtils.clamp(Number.isFinite(raw)?raw:1,0,1);
   const topZ=maxLocal+Math.max(PIPE_RADIUS*1.8,4);
   // 左端では天気図面と同じ高さ、右端では最高の等圧線より少し上。
   weatherOverlayRoot.position.z=THREE.MathUtils.lerp(0,topZ,t);
@@ -3665,6 +3665,9 @@ function normalizeDigit(points){
   return {points:sampled,raw,ratio:w/h};
 }
 function recognizePressureDigit(points){
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+  const width=Math.max(...xs)-Math.min(...xs),height=Math.max(...ys)-Math.min(...ys);
+  if(height>0&&width/height<.13) return 1;
   const q=normalizeDigit(points);if(!q) return null;
   const matches=pressureDigitStrokes.map((s,i)=>{
     const source=i===9?digitPoints(pressureDigitStrokes[6]).map(p=>({x:-p.x,y:-p.y})):digitPoints(s);
@@ -3684,7 +3687,7 @@ function readPressureNumberGroup(g){
   if(els.length!==3&&els.length!==4) return undefined;
   if(g.getAttribute('class')||g.getAttribute('fill')==='#ffffff') return undefined;
   const pts=els.map(el=>numericPointsFromElement(el).map(p=>transformPoint2D(p,cumulativeElementTransform(el,g))));
-  if(pts.some(p=>p.length<3)) return undefined;
+  if(pts.some(p=>p.length<2)) return undefined;
   const ext=pts.map(p=>({x:Math.min(...p.map(q=>q.x)),y0:Math.min(...p.map(q=>q.y)),y1:Math.max(...p.map(q=>q.y))}));
   const h=Math.max(...ext.map(v=>v.y1-v.y0));
   if(!(h>0)||ext.some((v,i)=>v.y1-v.y0<h*.65||(i&&v.x<=ext[i-1].x))) return undefined;
@@ -3817,15 +3820,91 @@ function assignSymbolAwarePressure(){
 }
 // Provisional reconstruction: use local pressure centers and intervening isobars,
 // never a global ranking of unrelated contours when centers are available.
+function solveLocalPressureOrder(contours,centers,inside,nearest,crossings,next){
+  const isAnchor=it=>['図中ラベル','手動確認'].includes(it.actualPressureSource)&&Number.isFinite(it.actualPressure);
+  const step=it=>it.isobarKind==='aux'?2:4;
+  const measured=pc=>Number.isFinite(pc.value);
+  const fallback=pc=>measured(pc)?pc.value:pc.sign>0?1024:1000;
+  const snap=(p,it)=>Math.round(p/step(it))*step(it);
+  const ringsFor=pc=>contours.filter(it=>it.isClosed&&inside(pc,it.pathPoints)&&centers.filter(q=>inside(q,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
+  for(const it of contours){it.centerPressureAnchor=false; if(!isAnchor(it)){it.actualPressure=undefined;it.actualPressureSource='未確定';}}
+  for(const pc of centers){
+    const rings=ringsFor(pc);if(!rings.length)continue;
+    let p=fallback(pc),source=measured(pc)?'中心気圧':'中心記号';
+    const anchorIndex=rings.findIndex(isAnchor);
+    if(anchorIndex>=0){
+      p=rings[anchorIndex].actualPressure;
+      for(let j=anchorIndex-1;j>=0;j--){
+        const it=rings[j];p=next(p,step(it),pc.sign);
+        if(!isAnchor(it)){it.actualPressure=p;it.actualPressureSource='推定：図中ラベルと包含順';}
+      }
+      p=rings[anchorIndex].actualPressure;
+      for(let j=anchorIndex+1;j<rings.length;j++){
+        const it=rings[j];p=next(p,step(it),-pc.sign);
+        if(isAnchor(it))p=it.actualPressure;
+        else{it.actualPressure=p;it.actualPressureSource='推定：図中ラベルと包含順';}
+      }
+    }else{
+      for(let j=0;j<rings.length;j++){
+        const it=rings[j];
+        if(j>0||pc.label==='TY')p=next(p,step(it),-pc.sign);
+        it.actualPressure=p;it.centerPressureAnchor=j===0&&measured(pc)&&pc.label!=='TY';
+        it.actualPressureSource=it.centerPressureAnchor?'中心気圧（最内周）':'推定：'+source+'と包含順';
+      }
+    }
+  }
+  const lines=contours.map(it=>({it,pts:it.pathPoints}));
+  for(const line of lines){
+    const it=line.it;if(Number.isFinite(it.actualPressure))continue;
+    const candidates=centers.map(pc=>({pc,...nearest(pc,line.pts)})).filter(x=>x.point).sort((a,b)=>a.d2-b.d2);
+    const predictions=[];
+    for(const a of candidates.slice(0,4)){
+      const hits=[];let invalid=false;
+      for(const other of lines){
+        if(other===line)continue;
+        const ts=crossings(a.pc,a.point,other.pts,other.it.isClosed);
+        if(ts.length>1){invalid=true;break;}
+        if(ts.length===1)hits.push({it:other.it,t:ts[0]});
+      }
+      if(invalid)continue;
+      hits.sort((a,b)=>a.t-b.t);
+      let p=fallback(a.pc),first=true,anchorCount=0;
+      const out=-a.pc.sign;
+      for(const h of hits){
+        const strong=isAnchor(h.it)||h.it.centerPressureAnchor;
+        if(strong){
+          // A radial ray that encounters a trusted anchor in the opposite direction is not valid.
+          if(!first&&out*(h.it.actualPressure-p)<0){invalid=true;break;}
+          p=h.it.actualPressure;anchorCount++;
+        }else if(first&&h.it.isClosed&&inside(a.pc,h.it.pathPoints)&&a.pc.label!=='TY'){
+          p=Number.isFinite(h.it.actualPressure)?h.it.actualPressure:p;
+        }else p=next(p,step(h.it),out);
+        first=false;
+      }
+      if(invalid)continue;
+      p=next(p,step(it),out);
+      // Select one local system; never average unrelated H/L systems.
+      // Direct contour labels outrank proximity within a comparable distance.
+      const score=Math.sqrt(a.d2)/(anchorCount?1.25:1)+(measured(a.pc)?0:12);
+      predictions.push({p,score,pc:a.pc});
+    }
+    predictions.sort((a,b)=>a.score-b.score);
+    if(predictions.length){
+      const v=predictions[0];
+      it.actualPressure=v.p;it.pressureCenter=v.pc;it.actualPressureSource='推定：単一中心からの等圧線横断順';
+    }else if(candidates.length){
+      const pc=candidates[0].pc;
+      it.actualPressure=next(fallback(pc),step(it),-pc.sign);
+      it.pressureCenter=pc;it.actualPressureSource='推定：近傍中心（横断順未確定）';
+    }else{
+      const ranks=contours.map(i=>i.pressure).filter(Number.isFinite);
+      const mid=ranks.length?(Math.min(...ranks)+Math.max(...ranks))/2:0;
+      it.actualPressure=snap(1012+(Number.isFinite(it.pressure)?it.pressure-mid:0),it);
+      it.actualPressureSource='推定：相対順位（中心未読取）';
+    }
+  }
+}
 function completeEstimatedPressures(contours,centers){
-  const measured=centers.filter(pc=>Number.isFinite(pc.value));
-  const fallbackCenter=pc=>{
-    if(Number.isFinite(pc.value)) return pc.value;
-    // A local baseline, not an observed central pressure.
-    const same=measured.filter(q=>q.sign===pc.sign).sort((a,b)=>Math.hypot(a.x-pc.x,a.y-pc.y)-Math.hypot(b.x-pc.x,b.y-pc.y));
-    return same.length?same[0].value:(pc.sign>0?1024:1000);
-  };
-  const lines=contours.map(it=>({it,pts:normalizedContourPoints(it.pathPoints,240)}));
   const nearest=(p,pts)=>{
     let best=null,d2=Infinity;
     for(let i=1;i<pts.length;i++){
@@ -3848,58 +3927,7 @@ function completeEstimatedPressures(contours,centers){
     }
     return ts;
   };
-  const snap=(p,it)=>{const k=it.isobarKind==='aux'?2:4;return Math.max(940,Math.min(1060,Math.round(p/k)*k));};
-  // Nested single-center systems: inner-to-outer is monotonic even if center
-  // digits could not be decoded. Preserve numeric anchors.
-  for(const pc of centers){
-    const rings=contours.filter(it=>it.isClosed&&pointInPolygon2D(pc,it.pathPoints)&&centers.filter(q=>pointInPolygon2D(q,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
-    let p=fallbackCenter(pc);
-    for(let i=0;i<rings.length;i++){
-      const it=rings[i];
-      if(i>0||pc.label==='TY') p=nextRegularPressure(p,it.isobarKind==='aux'?2:4,-pc.sign);
-      if(Number.isFinite(it.actualPressure)){p=it.actualPressure;continue;}
-      it.actualPressure=Math.max(940,Math.min(1060,p));
-      it.actualPressureSource=Number.isFinite(pc.value)?'推定：中心気圧と閉曲線':'推定：中心記号と閉曲線';
-    }
-  }
-  // Open contours: estimate from a short path to nearby centers, counting
-  // intervening contours rather than using SVG drawing order.
-  for(const line of lines){
-    const it=line.it;if(Number.isFinite(it.actualPressure))continue;
-    const candidates=centers.map(pc=>({pc,...nearest(pc,line.pts)})).filter(x=>x.point).sort((a,b)=>a.d2-b.d2);
-    const predictions=[];
-    for(const a of candidates.slice(0,3)){
-      const hits=[];
-      for(const other of lines){
-        if(other===line)continue;
-        const ts=crossings(a.pc,a.point,other.pts,other.it.isClosed);
-        // Multiple intersections imply the ray is not a simple radial transect.
-        if(ts.length===1)hits.push({it:other.it,t:ts[0]});
-      }
-      hits.sort((a,b)=>a.t-b.t);
-      let p=fallbackCenter(a.pc),out=-a.pc.sign,first=true;
-      for(const h of hits){
-        if(Number.isFinite(h.it.actualPressure)&&!String(h.it.actualPressureSource).startsWith('推定：')){
-          p=h.it.actualPressure;
-        }else if(!first||a.pc.label==='TY') p=nextRegularPressure(p,h.it.isobarKind==='aux'?2:4,out);
-        first=false;
-      }
-      if(!first||a.pc.label==='TY')p=nextRegularPressure(p,it.isobarKind==='aux'?2:4,out);
-      else p=snap(p,it);
-      const w=(Number.isFinite(a.pc.value)?2:1)/(Math.sqrt(a.d2)+12)**2;
-      predictions.push({p,w});
-    }
-    if(predictions.length){
-      const w=predictions.reduce((s,v)=>s+v.w,0);
-      it.actualPressure=snap(predictions.reduce((s,v)=>s+v.p*v.w,0)/w,it);
-      it.actualPressureSource='推定：近傍中心と横断等圧線';
-    }else{
-      const ranks=contours.map(i=>i.pressure).filter(Number.isFinite);
-      const mid=ranks.length?(Math.min(...ranks)+Math.max(...ranks))/2:0;
-      it.actualPressure=snap(1012+(Number.isFinite(it.pressure)?it.pressure-mid:0),it);
-      it.actualPressureSource='推定：相対順位（中心未読取）';
-    }
-  }
+  solveLocalPressureOrder(contours,centers,pointInPolygon2D,nearest,crossings,nextRegularPressure);
 }
 
 async function assignPressuresFromLabelsOrAreas(){
@@ -3927,15 +3955,8 @@ async function assignPressuresFromLabelsOrAreas(){
   }
 
   assignActualPressureValues();
-  anchorClosedPressureSystems(items,centers);
-  // Only anchored closed rings have a defensible pressure. Unresolved open lines remain unknown.
-  for(const it of items){
-    if(!Number.isFinite(it.actualPressure)) continue;
-    const pc=it.isClosed?centers.filter(p=>pointInPolygon2D(p,it.pathPoints)):[];
-    if(pc.length!==1||!Number.isFinite(pc[0].value)||pc[0].label==='TY') continue;
-    if(pc[0].sign*(it.actualPressure-pc[0].value)>0){it.actualPressure=undefined;it.actualPressureSource='中心気圧と矛盾';}
-  }
   completeEstimatedPressures(items,centers);
+  enforceNestedPressureOrder(items,centers);
   const audit=auditPressureReconstruction(items,centers,labs);
   if(ui.labelInfo){
     ui.labelInfo.hidden=false;
@@ -3957,14 +3978,14 @@ function auditPressureReconstruction(contours,centers,labels){
     if(!it.isClosed||!parent) continue;
     const enclosed=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
     const outer=centers.filter(pc=>pointInPolygon2D(pc,parent.pathPoints));
-    if(enclosed.length===1&&outer.length===1&&enclosed[0]===outer[0]&&Number.isFinite(it.actualPressure)&&Number.isFinite(parent.actualPressure)){
+    if(enclosed.length&&outer.length&&enclosed.every(pc=>pc.sign===enclosed[0].sign)&&outer.every(pc=>pc.sign===enclosed[0].sign)&&Number.isFinite(it.actualPressure)&&Number.isFinite(parent.actualPressure)){
       if(enclosed[0].sign*(it.actualPressure-parent.actualPressure)<=0) out.nestedConflicts.push({inner:it.actualPressure,outer:parent.actualPressure,center:enclosed[0].label});
     }
   }
   for(const pc of centers){
     if(!Number.isFinite(pc.value)||pc.label==='TY'||!['H','L','TD'].includes(pc.label)) continue;
     const rings=contours.filter(it=>it.isClosed&&pointInPolygon2D(pc,it.pathPoints)&&centers.filter(q=>pointInPolygon2D(q,it.pathPoints)).length===1).sort((a,b)=>a.area-b.area);
-    if(rings.length&&rings[0].actualPressure!==pc.value) out.centerConflicts.push({center:pc.value,inner:rings[0].actualPressure});
+    if(rings.length&&pc.sign*(rings[0].actualPressure-pc.value)>0) out.centerConflicts.push({center:pc.value,inner:rings[0].actualPressure});
   }
   return out;
 }
@@ -4001,14 +4022,13 @@ function enforceNestedPressureOrder(contours,centers){
     if(!parent || !Number.isFinite(parent.actualPressure)||!Number.isFinite(it.actualPressure)) continue;
     const inside=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
     if(!inside.length || !inside.every(pc=>pc.sign===inside[0].sign)) continue;
-    if(it.actualPressureSource==='図中ラベル'||it.centerPressureAnchor) continue;
+    if(it.actualPressureSource==='図中ラベル'||it.actualPressureSource==='手動確認'||it.centerPressureAnchor) continue;
     const outerCenters=centers.filter(pc=>pointInPolygon2D(pc,parent.pathPoints));
     if(outerCenters.some(pc=>pc.sign!==inside[0].sign)) continue;
     const sign=inside[0].sign;
-    const step=(it.isobarKind==='aux'||parent.isobarKind==='aux')?2:4;
-    const target=parent.actualPressure+sign*step;
-    if(it.actualPressureSource==='中心気圧と包含関係から推定') continue;
-    if(sign*(it.actualPressure-parent.actualPressure)<step){
+    const step=it.isobarKind==='aux'?2:4;
+    const target=nextRegularPressure(parent.actualPressure,step,sign);
+    if(sign*(it.actualPressure-target)<0){
       it.actualPressure=target;
       it.actualPressureSource='包含関係から補正';
     }
