@@ -422,7 +422,13 @@
     width:280px;height:280px;margin:18px auto 10px;
     display:grid;place-items:center;background:#fff
   }
-  #qrCanvas canvas,#qrCanvas img{display:block!important;margin:auto!important;max-width:100%;height:auto}
+  #qrModal{box-sizing:border-box}
+  #qrModal .modalCard{box-sizing:border-box;width:min(430px,100%)!important;max-height:calc(100dvh - 40px);padding:24px;overflow:auto}
+  #qrCanvas{box-sizing:border-box;width:min(280px,100%,max(100px,calc(100dvh - 180px)));height:auto;aspect-ratio:1;padding:12%;display:block;margin:14px auto}
+  #qrCanvas canvas{display:block!important;width:100%!important;height:auto!important;margin:0!important;image-rendering:pixelated}
+  #qrCanvas img{display:none!important}
+  #qrCanvas table{margin:auto;max-width:100%}
+  #qrCanvas:has(table){padding:8%}
   .qrFallback{font-size:13px;line-height:1.6;text-align:center;color:#b91c1c;padding:18px}
   .qrUrl{text-align:center;word-break:break-all;font-size:13px;color:#475569}
   .helpNote{padding:.7rem .8rem;background:#f8fafc;border:1px solid var(--border);border-radius:.8rem}
@@ -1321,12 +1327,12 @@ function computeContourHierarchy(){
   }
   const closed=items.filter(it=>it.isClosed);
   for(const child of closed){
-    const sample=contourCenter(child.pathPoints);
+    const samples=normalizedContourPoints(child.pathPoints,24);
     let best=null;
     for(const candidate of closed){
       if(candidate===child) continue;
       if(!(candidate.area>child.area*1.001)) continue;
-      if(!pointInPolygon2D(sample,candidate.pathPoints)) continue;
+      if(!samples.length || !samples.every(p=>pointInPolygon2D(p,candidate.pathPoints))) continue;
       if(!best || candidate.area<best.area) best=candidate;
     }
     child.parentContour=best;
@@ -3759,6 +3765,12 @@ function assignSymbolAwarePressure(){
         strongest=center;
       }
     }
+    // 閉曲線が単一種類の気圧中心を囲む場合、外部の中心より包含関係を優先。
+    const enclosed=it.isClosed?centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints)):[];
+    if(enclosed.length && enclosed.every(pc=>pc.sign===enclosed[0].sign)){
+      strongest=enclosed.reduce((a,b)=>pointToPolylineDistance2(a,it.pathPoints)<pointToPolylineDistance2(b,it.pathPoints)?a:b);
+      score=strongest.sign*Math.max(Math.abs(score),1/(Math.sqrt(pointToPolylineDistance2(strongest,it.pathPoints))+18));
+    }
     raw.push({it,score,strongest});
   }
 
@@ -3808,7 +3820,28 @@ async function assignPressuresFromLabelsOrAreas(){
   }
 
   assignActualPressureValues();
+  enforceNestedPressureOrder(items,centers);
 }
+
+// 閉曲線の内側に同じ種類の中心があるときだけ高低関係を補正。
+// 外側から内側へ処理し、混在するH/Lの領域には強制しない。
+function enforceNestedPressureOrder(contours,centers){
+  const ordered=contours.filter(it=>it.isClosed).sort((a,b)=>b.area-a.area);
+  for(const it of ordered){
+    const parent=it.parentContour;
+    if(!parent || !Number.isFinite(parent.actualPressure)||!Number.isFinite(it.actualPressure)) continue;
+    const inside=centers.filter(pc=>pointInPolygon2D(pc,it.pathPoints));
+    if(!inside.length || !inside.every(pc=>pc.sign===inside[0].sign)) continue;
+    const sign=inside[0].sign;
+    const step=(it.isobarKind==='aux'||parent.isobarKind==='aux')?2:4;
+    const target=parent.actualPressure+sign*step;
+    if(sign*(it.actualPressure-parent.actualPressure)<step){
+      it.actualPressure=target;
+      it.actualPressureSource='包含関係から補正';
+    }
+  }
+}
+
 
 function disposeLineLabel(it){
   if(!it?.lineLabelSprite) return;
@@ -3911,15 +3944,17 @@ function applyAutoHeights(){
   const worldScale=Math.max(0.0001,Math.abs(chartGroup.scale.z||1));
   // chartGroupで拡大縮小された後も、最高点がZ軸矢印(300)より十分内側に収まる。
   const maxLocalHeight=(AUTO_HEIGHT_WORLD_MAX/worldScale)*spacing;
-  const withP=items.filter(it=>isFinite(it.pressure)).sort((a,b)=>a.pressure-b.pressure);
+  const pressureOf=it=>Number.isFinite(it.actualPressure)?it.actualPressure:it.pressure;
+  const withP=items.filter(it=>Number.isFinite(pressureOf(it))).sort((a,b)=>pressureOf(a)-pressureOf(b));
   const n=withP.length;
   if(!n){
     items.forEach(it=>it.height=0);
     updateHeightsAndColors();
     return;
   }
-  withP.forEach((it,idx)=>{
-    const t=(n===1)?0:idx/(n-1);
+  const minP=pressureOf(withP[0]),maxP=pressureOf(withP[n-1]);
+  withP.forEach(it=>{
+    const t=maxP===minP?0:(pressureOf(it)-minP)/(maxP-minP);
     it.autoTarget=t*maxLocalHeight;
     it.height=it.autoTarget;
     if(it.ui?.slider) it.ui.slider.value=it.height;
@@ -3986,6 +4021,7 @@ function buildList(orderByPressure=false){
     tag.className='small muted';
     const pressureText=isFinite(it.actualPressure)?Math.round(it.actualPressure)+' hPa':'— hPa';
     const typeText=pressureTypeLabel(it);
+    tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
     tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
 
     t.append(chip,vis,tag);
@@ -5179,8 +5215,9 @@ function renderAppQr(){
     }
     new window.QRCode(host,{
       text:PUBLIC_APP_URL,
-      width:280,
-      height:280,
+      width:296,
+      height:296,
+      correctLevel:window.QRCode.CorrectLevel.M,
       colorDark:'#000000',
       colorLight:'#ffffff'
     });
