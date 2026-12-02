@@ -541,7 +541,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7"></path><path d="M6 10v10h12V10M10 20v-6h4v6"></path></svg>
       </button>
     </div>
-    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4</span></div>
+    <div id="copyright"><a class="scd-lab-credit" href="https://www.eng.kagawa-u.ac.jp/~osaki/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:inherit;pointer-events:auto;cursor:pointer">Science Communication Design Laboratory</a>, Kagawa University <span title="2026年12月2日 等圧線順・地図高さ修正版">· v2026.12.02-r4.1</span></div>
   </div>
 
   <button id="panelToggle" class="panelEdgeToggle" type="button" data-open="true" aria-label="設定パネルを閉じる">
@@ -3518,15 +3518,15 @@ async function loadSVGFromString(svgText,{resetView=false}={}){
   let pathIndex=0;
   for(const p of data.paths){
     const sourcePathIndex=pathIndex;
-    const meta=lineMeta[pathIndex++]||{kind:'normal',step:4};
+    const node=p.userData?.node;
+    const meta=node?.hasAttribute('data-isobar-line')?{kind:node.getAttribute('data-isobar-kind')||'normal',step:Number(node.getAttribute('data-isobar-step'))||4}:lineMeta[pathIndex]||{kind:'normal',step:4};
+    pathIndex++;
 
     const rawSegments=[];
-    let anyAutoClosed=false;
     for(const sub of p.subPaths){
       const pts2=sub.getPoints(Math.max(2,sampleN));
       if(pts2.length<2) continue;
       rawSegments.push(pts2.map(pt=>new THREE.Vector3(+pt.x,-pt.y,0)));
-      if(sub.autoClose) anyAutoClosed=true;
     }
 
     const stitched=stitchSubpathSegments(rawSegments);
@@ -3538,7 +3538,7 @@ async function loadSVGFromString(svgText,{resetView=false}={}){
         pipeMesh:null,pickPipeMesh:null,
         activePick:null,
         pathPoints:pts3,path2D:pts2,
-        isClosed:anyAutoClosed || isClosedContour(pts3),
+        isClosed:isClosedContour(pts3),
         height:0,ui:{},centroid:cen,pressure:undefined,area,autoTarget:0,
         userColor:null,kind:'svg',geometryMode:'pipe',
         isobarKind:meta.kind,isobarStep:meta.step,pressureSource:'',
@@ -3600,6 +3600,21 @@ function readPressureLabels(svgText){
     if(val<800||val>1100) continue;
     const p=estimateXY(t);
     labels.push({x:p.x,y:p.y,value:val});
+  }
+  // JMA often draws numbers as vector strokes instead of SVG text.
+  // Only accept small, transformed numeric groups in the contour layer.
+  const root=doc.querySelector('svg');
+  for(const g of doc.querySelectorAll('g#weatherChart g.contour g[transform]')){
+    const value=readPressureNumberGroup(g);
+    if(!Number.isFinite(value)||value%2!==0)continue;
+    const points=[...g.children].filter(el=>el.localName==='path'||el.localName==='polyline').flatMap(el=>numericPointsFromElement(el).map(p=>transformPoint2D(p,cumulativeElementTransform(el,root))));
+    if(!points.length)continue;
+    const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    const diag=Math.hypot(lastSvgDims?.w||1000,lastSvgDims?.h||1000);
+    if(Math.hypot(x1-x0,y1-y0)>diag*.045)continue;
+    const p={x:(x0+x1)/2,y:(y0+y1)/2,value};
+    if(!labels.some(lb=>lb.value===value&&Math.hypot(lb.x-p.x,lb.y-p.y)<diag*.003)) labels.push(p);
   }
   return labels;
 }
@@ -4136,7 +4151,11 @@ function applyAutoHeights(){
   const spacing=Math.max(0.2,Math.min(1,parseFloat(ui.gapFactor.value)||0.5));
   const worldScale=Math.max(0.0001,Math.abs(chartGroup.scale.z||1));
   // Older saved projects may not contain pressure values: restore a provisional scale.
-  if(items.some(it=>!Number.isFinite(it.actualPressure))) completeEstimatedPressures(items,readPressureCenters(lastRawSvgText||''));
+  if(items.some(it=>!Number.isFinite(it.actualPressure))){
+    const centers=readPressureCenters(lastRawSvgText||'');
+    completeEstimatedPressures(items,centers);
+    enforceNestedPressureOrder(items,centers);
+  }
   const pressureOf=it=>it.actualPressure;
   const withP=items.filter(it=>Number.isFinite(pressureOf(it))).sort((a,b)=>pressureOf(a)-pressureOf(b));
   const n=withP.length;
