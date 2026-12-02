@@ -1534,7 +1534,7 @@ function attachDisplayObjects(it,group){
   it.pickPipeMesh.userData.contourItem=it;
 
   const visible=it.ui?.vis?.checked ?? true;
-  const showContour=ui.displayMode.value!=='solid' || ui.solidContourVisible.checked;
+  const showContour=ui.displayMode.value!=='solid' || ui.solidContourVisible.checked || (ui.autoMode.checked&&!Number.isFinite(it.actualPressure));
   it.pipeMesh.visible=visible && showContour;
   it.pickPipeMesh.visible=visible;
   it.hoverMesh.visible=false;
@@ -2541,6 +2541,8 @@ function buildFineVoxelTerrainGeometry(grid,maxH){
   const pos=[];
   const col=[];
 
+  const knownOwner=owner=>!ui.autoMode.checked||Number.isFinite(visibleItems[owner].actualPressure);
+  const incomplete=visibleItems.some((it,i)=>!knownOwner(i));
   const zFor=(owner)=>visibleItems[owner].height*HEIGHT_SCALE;
   const colorFor=(owner)=>heightColorForValue(visibleItems[owner].height,maxH);
   const baseZ=Math.min(0,...visibleItems.map(it=>it.height*HEIGHT_SCALE));
@@ -2565,6 +2567,7 @@ function buildFineVoxelTerrainGeometry(grid,maxH){
     for(let ix=0;ix<nx;ix++){
       const idx=iy*nx+ix;
       const owner=owners[idx];
+      if(!knownOwner(owner)) continue;
       const z=zFor(owner);
       const color=colorFor(owner);
       const xLeft=bounds.minX+ix*dx;
@@ -2582,7 +2585,7 @@ function buildFineVoxelTerrainGeometry(grid,maxH){
       if(ix<nx-1){
         const ownerR=owners[idx+1];
         const zR=zFor(ownerR);
-        if(Math.abs(zR-z)>.01){
+        if(knownOwner(ownerR)&&Math.abs(zR-z)>.01){
           const highOwner=zR>z?ownerR:owner;
           const wallColor=colorFor(highOwner);
           quad(
@@ -2599,7 +2602,7 @@ function buildFineVoxelTerrainGeometry(grid,maxH){
       if(iy<ny-1){
         const ownerD=owners[idx+nx];
         const zD=zFor(ownerD);
-        if(Math.abs(zD-z)>.01){
+        if(knownOwner(ownerD)&&Math.abs(zD-z)>.01){
           const highOwner=zD>z?ownerD:owner;
           const wallColor=colorFor(highOwner);
           quad(
@@ -2645,7 +2648,7 @@ function buildFineVoxelTerrainGeometry(grid,maxH){
     Math.min(...visibleItems.map(it=>it.height)),
     maxH
   );
-  quad(
+  if(!incomplete) quad(
     [bounds.minX,bounds.minY,baseZ],
     [bounds.maxX,bounds.minY,baseZ],
     [bounds.maxX,bounds.maxY,baseZ],
@@ -2693,8 +2696,7 @@ function rebuildSolidTerrain(){
     solidTerrainMesh=null;
   }
   if(ui.displayMode.value!=='solid' || !currentLinesGroup || items.length<2) return;
-  // Do not publish a complete pressure terrain if any visible line has no pressure anchor.
-  if(ui.autoMode.checked&&items.some(it=>(it.ui?.vis?.checked??true)&&!Number.isFinite(it.actualPressure))) return;
+  // Unknown cells remain open, instead of being assigned fictitious pressures.
 
   solidTerrainMesh=buildExactContourTerrain();
   solidTerrainMesh.renderOrder=-2;
@@ -3808,6 +3810,12 @@ async function assignPressuresFromLabelsOrAreas(){
   assignActualPressureValues();
   anchorClosedPressureSystems(items,centers);
   // Only anchored closed rings have a defensible pressure. Unresolved open lines remain unknown.
+  for(const it of items){
+    if(!Number.isFinite(it.actualPressure)) continue;
+    const pc=it.isClosed?centers.filter(p=>pointInPolygon2D(p,it.pathPoints)):[];
+    if(pc.length!==1||!Number.isFinite(pc[0].value)||pc[0].label==='TY') continue;
+    if(pc[0].sign*(it.actualPressure-pc[0].value)>0){it.actualPressure=undefined;it.actualPressureSource='中心気圧と矛盾';}
+  }
   const audit=auditPressureReconstruction(items,centers,labs);
   if(ui.labelInfo){
     ui.labelInfo.hidden=false;
@@ -3842,7 +3850,7 @@ function auditPressureReconstruction(contours,centers,labels){
 }
 function pressureAuditText(a){
   const conflicts=a.centerConflicts.length+a.nestedConflicts.length+a.invalid.length;
-  return '気圧検証：数値ラベル '+a.labels+'件／中心気圧 '+a.centerValues+'/'+a.centers+'件・未確定 '+a.invalid.length+'/'+a.total+'本'+(conflicts?'・要確認 '+conflicts+'件':'')+(a.invalid.length?'（自動立体保留）':'（推定含む・照合未完了）');
+  return '気圧検証：数値ラベル '+a.labels+'件／中心気圧 '+a.centerValues+'/'+a.centers+'件・未確定 '+a.invalid.length+'/'+a.total+'本'+(conflicts?'・要確認 '+conflicts+'件':'')+(a.invalid.length?'（未確定部分は面を生成しない）':'（推定含む・照合未完了）');
 }
 function nextRegularPressure(p,step,outward){
   return outward>0?Math.floor((p+1e-6)/step)*step+step:Math.ceil((p-1e-6)/step)*step-step;
@@ -4055,7 +4063,7 @@ function buildList(orderByPressure=false){
     vis.title='表示/非表示';
     vis.addEventListener('click',e=>e.stopPropagation());
     vis.onchange=()=>{
-      const showContour=ui.displayMode.value!=='solid'||ui.solidContourVisible.checked||items.some(i=>!Number.isFinite(i.actualPressure));
+      const showContour=ui.displayMode.value!=='solid'||ui.solidContourVisible.checked||(ui.autoMode.checked&&!Number.isFinite(it.actualPressure));
       if(it.pipeMesh) it.pipeMesh.visible=vis.checked&&showContour;
       if(it.pickPipeMesh) it.pickPipeMesh.visible=vis.checked;
       if(it.hoverMesh&&!vis.checked) it.hoverMesh.visible=false;
@@ -4070,7 +4078,7 @@ function buildList(orderByPressure=false){
     const typeText=pressureTypeLabel(it);
     tag.title=it.actualPressureSource?'気圧値：'+it.actualPressureSource:'';
     tag.innerHTML='<strong>'+pressureText+'</strong> <span style="font-size:10px">('+typeText+')</span>';
-    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;it.actualPressure=v;it.actualPressureSource='手動確認';tag.querySelector('strong').textContent=v+' hPa';if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;ui.labelInfo.textContent=unresolved?'気圧未確定 '+unresolved+'本：立体の自動生成は保留':'全線に気圧値あり（推定を含む・照合未完了）';});
+    const pressureInput=document.createElement('input');pressureInput.type='number';pressureInput.min=850;pressureInput.max=1090;pressureInput.step=1;pressureInput.placeholder='hPa';pressureInput.title='元天気図で確認した等圧線の気圧値を入力';pressureInput.style.width='72px';pressureInput.value=Number.isFinite(it.actualPressure)?it.actualPressure:'';pressureInput.addEventListener('click',e=>e.stopPropagation());pressureInput.addEventListener('change',()=>{const v=Number(pressureInput.value);if(!pressureInput.value||!Number.isFinite(v)||v<850||v>1090)return;it.actualPressure=v;it.actualPressureSource='手動確認';tag.querySelector('strong').textContent=v+' hPa';if(ui.autoMode.checked)applyAutoHeights();else updateHeightsAndColors();const unresolved=items.filter(i=>!Number.isFinite(i.actualPressure)).length;ui.labelInfo.textContent=unresolved?'気圧未確定 '+unresolved+'本：未確定部分は面を生成しない':'全線に気圧値あり（推定を含む・照合未完了）';});
 
     t.append(chip,vis,tag,pressureInput);
     card.appendChild(t);
@@ -4446,6 +4454,10 @@ function buildProjectSVG(){
     poly.setAttribute("points", pointsToAttr2D(pts2));
     poly.setAttribute("data-pts3", pointsToAttr3D(ptsCanon3));
     poly.setAttribute("data-height", String(+it.height.toFixed(3)));
+    if(Number.isFinite(it.actualPressure)) poly.setAttribute("data-hpa",String(it.actualPressure));
+    if(it.actualPressureSource) poly.setAttribute("data-hpa-source",it.actualPressureSource);
+    if(it.isobarKind) poly.setAttribute("data-isobar-kind",it.isobarKind);
+    if(it.isobarStep) poly.setAttribute("data-isobar-step",String(it.isobarStep));
     poly.setAttribute("data-visible", (it.ui?.vis?.checked ?? true) ? "1":"0");
     poly.setAttribute("data-kind", it.kind||'svg');
     poly.setAttribute("data-usercolor", it.userColor ? "1":"0");
@@ -4489,6 +4501,7 @@ function doExportSTL(){
   const mode=ui.displayMode.value;
 
   if(mode==='solid'){
+    if(ui.autoMode.checked&&items.some(it=>(it.ui?.vis?.checked??true)&&!Number.isFinite(it.actualPressure))){alert('未確定の気圧値があるため完全な立体STLを保存できません。等圧線リストで値を確認して入力してください。');return;}
     const terrain=buildExactContourTerrain();
     group.add(terrain);
   }else{
@@ -4790,7 +4803,10 @@ async function loadProjectSVG(svgText){
       pathPoints,path2D:pts2,
       isClosed:isClosedContour(pathPoints),
       height,ui:{vis:{checked:visible}},centroid:centroidXY(pts2),pressure:undefined,area:polygonArea(pts2),autoTarget:0,
-      userColor,kind:'svg',geometryMode:'pipe'
+      userColor,kind:'svg',geometryMode:'pipe',
+      actualPressure:poly.hasAttribute('data-hpa')?Number(poly.getAttribute('data-hpa')):undefined,
+      actualPressureSource:poly.getAttribute('data-hpa-source')||'未確定',
+      isobarKind:poly.getAttribute('data-isobar-kind')||'normal',isobarStep:Number(poly.getAttribute('data-isobar-step'))||4
     };
     items.push(it);
   }
@@ -5312,7 +5328,7 @@ function updateSolidContourUI(){
   ui.solidContourRow.style.display=solid?'flex':'none';
   for(const it of items){
     const itemVisible=it.ui?.vis?.checked ?? true;
-    if(it.pipeMesh) it.pipeMesh.visible=itemVisible && (!solid || ui.solidContourVisible.checked);
+    if(it.pipeMesh) it.pipeMesh.visible=itemVisible && (!solid || ui.solidContourVisible.checked || (ui.autoMode.checked&&!Number.isFinite(it.actualPressure)));
     if(it.lineLabelSprite) it.lineLabelSprite.visible=itemVisible && ui.lineNumberVisible.checked;
   }
 }
